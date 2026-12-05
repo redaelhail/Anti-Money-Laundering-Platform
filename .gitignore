@@ -73,3 +73,20 @@ TafraData/
 LOCAL_TUNNEL_GUIDE.md
 TUNNEL_SETUP.md
 MOBILE_ACCESS.md
+
+# Local scraped & outreach data files (never commit)
+data/
+*.csv
+*.xlsx
+*.xls
+~$*
+
+# Cloudflare CLI build & cache artifacts
+.cloudflare/
+.wrangler/
+
+# Local AI agent skills & private reference documents
+.agents/
+.claude/
+skills-lock.json
+agency/
