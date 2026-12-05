@@ -16,10 +16,14 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379"
     
     # CORS
-    CORS_ORIGINS: List[str] = ["http://localhost:3000"]
+    CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:3001"]
     ALLOWED_HOSTS: List[str] = ["localhost", "127.0.0.1"]
     
     # OpenSanctions Configuration
+    LIGHTWEIGHT_MODE: bool = False  # True = in-memory public JSONL search (no Elasticsearch/Yente, fits 512MB free tier)
+    AUTO_INIT_DB: bool = True       # Auto-create tables & seed default admin on fresh Postgres (Neon/Supabase)
+    DEFAULT_ADMIN_EMAIL: str = "admin@sanctionsguard.com"
+    DEFAULT_ADMIN_PASSWORD: str = "admin123"
     OPENSANCTIONS_BASE_URL: str = "http://opensanctions-api:8000"  # Internal Docker network
     OPENSANCTIONS_EXTERNAL_URL: str = "http://localhost:9000"     # External access
     OPENSANCTIONS_TIMEOUT: int = 30
@@ -39,6 +43,7 @@ class Settings(BaseSettings):
     
     class Config:
         env_file = ".env"
+        extra = "ignore"
 
 settings = Settings()
 

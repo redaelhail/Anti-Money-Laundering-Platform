@@ -110,6 +110,40 @@ async def search_entities(
 ) -> Dict[str, Any]:
     """Enhanced search with multi-strategy approach using OpenSanctions fuzzy + fallback"""
     """Search for entities using OpenSanctions API with better error handling"""
+
+    # Lightweight mode: search local public-domain JSONL datasets directly in-memory (no Elasticsearch/Yente)
+    if settings.LIGHTWEIGHT_MODE:
+        search_terms = [request.query] if request.query else []
+        for field in (request.first_name, request.last_name, request.place_of_birth,
+                      request.passport_number, request.id_number, request.role):
+            if field:
+                search_terms.append(field)
+        enhanced_query = " ".join(search_terms).strip() or (request.query or "")
+
+        all_matches = moroccan_entities_service.search_entities(
+            enhanced_query,
+            schema_filter=request.schema
+        ) if enhanced_query else []
+
+        start_idx = request.offset
+        end_idx = start_idx + request.limit if request.limit else len(all_matches)
+        paginated_results = all_matches[start_idx:end_idx]
+
+        search_history_id = await save_search_to_history(
+            db, request, paginated_results, "public_lists_local", current_user.id
+        )
+
+        return {
+            "results": paginated_results,
+            "total": {"value": len(all_matches), "relation": "eq"},
+            "custom_matches": len(all_matches),
+            "search_history_id": search_history_id,
+            "query": request.query,
+            "dataset": request.dataset,
+            "source": "public_lists_local",
+            "status": "success",
+            "mode": "lightweight",
+        }
     
     opensanctions_url = settings.OPENSANCTIONS_BASE_URL
     
@@ -328,27 +362,58 @@ async def search_entities(
             if response.status_code == 200:
                 opensanctions_data = response.json()
                 
-                # Return pure OpenSanctions results without any backend processing
+                # Combine OpenSanctions results with custom local datasets (e.g. Moroccan PEPs)
                 opensanctions_results = opensanctions_data.get("results", [])
-                
-                # Apply only OpenSanctions native pagination
+                custom_matches = []
+                if request.query:
+                    try:
+                        custom_matches = moroccan_entities_service.search_entities(
+                            request.query,
+                            schema_filter=request.schema
+                        )
+                    except Exception as custom_err:
+                        logger.warning(f"Custom dataset search failed: {custom_err}")
+
+                seen_ids = set()
+                merged_results = []
+                for item in custom_matches + opensanctions_results:
+                    item_id = item.get("id")
+                    if item_id and item_id in seen_ids:
+                        continue
+                    if item_id:
+                        seen_ids.add(item_id)
+                    merged_results.append(item)
+
+                # Apply pagination
                 start_idx = request.offset
-                end_idx = start_idx + request.limit if request.limit else len(opensanctions_results)
-                paginated_results = opensanctions_results[start_idx:end_idx]
-                
+                end_idx = start_idx + request.limit if request.limit else len(merged_results)
+                paginated_results = merged_results[start_idx:end_idx]
+
+                total_obj = opensanctions_data.get("total", {"value": len(opensanctions_results)})
+                if isinstance(total_obj, dict):
+                    total_val = (total_obj.get("value", 0) or 0) + len(custom_matches)
+                    total_obj = {**total_obj, "value": max(total_val, len(merged_results))}
+                else:
+                    total_obj = {"value": len(merged_results)}
+
+                effective_source = "opensanctions+custom" if custom_matches else "opensanctions"
+
+                # Save search to history and capture ID for 1-click LBC/FT attestation
+                search_history_id = await save_search_to_history(
+                    db, request, paginated_results, effective_source, current_user.id
+                )
+
                 response_data = {
                     "results": paginated_results,
-                    "total": opensanctions_data.get("total", {"value": len(opensanctions_results)}),
+                    "total": total_obj,
+                    "custom_matches": len(custom_matches),
+                    "search_history_id": search_history_id,
                     "query": request.query,
                     "dataset": request.dataset,
-                    "source": "opensanctions",
+                    "source": effective_source,
                     "api_url": f"{opensanctions_url}/search/{request.dataset}",
-                    "status": "success",
-                    "note": "Pure OpenSanctions API results without backend processing"
+                    "status": "success"
                 }
-                
-                # Save search to history (using OpenSanctions results only)
-                await save_search_to_history(db, request, paginated_results, "opensanctions", current_user.id)
                 
                 # Log basic audit action (fallback to simple logging)
                 try:
@@ -514,10 +579,12 @@ async def save_search_to_history(db: Session, request: SearchRequest, results: L
         db.refresh(history_entry)
         
         logger.info(f"Saved search to history: {history_entry.id}")
+        return history_entry.id
         
     except Exception as e:
         logger.error(f"Failed to save search to history: {e}")
         db.rollback()
+        return None
 
 def determine_search_type(query: str) -> str:
     """Determine if search is for Person or Company based on query"""

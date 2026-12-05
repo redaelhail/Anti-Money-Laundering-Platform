@@ -1,9 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
-import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Copy } from 'lucide-react';
+import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Copy, Briefcase } from 'lucide-react';
 import EntityManagement from './components/EntityManagement';
 import BatchUpload from './components/BatchUpload';
 import Documentation from './components/Documentation';
 import AdvancedSearchFilters from './components/AdvancedSearchFilters';
+import WatchlistManager from './components/WatchlistManager';
+import MonitoredEntities from './components/MonitoredEntities';
+import AlertsDashboard from './components/AlertsDashboard';
+import ControlMissions from './components/ControlMissions';
 
 // Simple Login Component
 const LoginForm = () => {
@@ -263,6 +267,10 @@ const MainApp = () => {
     threshold: 75,   // Match quality threshold (50-95%)
     limit: 10        // Number of results to display
   });
+
+  // Continuous Screening State
+  const [selectedWatchlist, setSelectedWatchlist] = useState(null);
+  const [continuousScreeningView, setContinuousScreeningView] = useState('watchlists'); // watchlists, entities, alerts
   
   // Refs to maintain focus
   const searchInputRef = useRef(null);
@@ -684,6 +692,46 @@ const MainApp = () => {
       }
     } catch (error) {
       console.error('Failed to export CSV report:', error);
+    }
+  };
+
+  const downloadAttestationPdf = async (
+    searchHistoryId: number,
+    options?: { decision?: string; justification?: string; entity_identifier?: string }
+  ) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/v1/reports/attestation/${searchHistoryId}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+        },
+        body: JSON.stringify({
+          decision: options?.decision || null,
+          justification: options?.justification || null,
+          entity_identifier: options?.entity_identifier || null,
+          include_matches: true
+        })
+      });
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.detail || `Erreur serveur (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      const refHeader = response.headers.get('X-Attestation-Reference');
+      link.download = refHeader
+        ? `${refHeader}.pdf`
+        : `attestation_lbc_ft_${searchHistoryId}_${new Date().toISOString().split('T')[0]}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (error: any) {
+      console.error('Failed to download LBC/FT attestation:', error);
+      alert(`Impossible de générer l'attestation PDF : ${error.message || 'Erreur inconnue'}`);
     }
   };
 
@@ -1457,6 +1505,79 @@ const MainApp = () => {
     };
     
     return categories[dataset?.toLowerCase()] || 'other';
+  };
+
+  // Continuous Screening View Component
+  const ContinuousScreeningView = () => {
+    const handleSelectWatchlist = (watchlist) => {
+      setSelectedWatchlist(watchlist);
+      setContinuousScreeningView('entities');
+    };
+
+    const renderSubNavigation = () => (
+      <div className="bg-white border-b border-gray-200 mb-6">
+        <nav className="flex space-x-8">
+          <button
+            onClick={() => setContinuousScreeningView('watchlists')}
+            className={`py-4 px-1 border-b-2 font-medium text-sm ${
+              continuousScreeningView === 'watchlists'
+                ? 'border-blue-500 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+            }`}
+          >
+            Watchlists
+          </button>
+          {selectedWatchlist && (
+            <button
+              onClick={() => setContinuousScreeningView('entities')}
+              className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                continuousScreeningView === 'entities'
+                  ? 'border-blue-500 text-blue-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              }`}
+            >
+              Monitored Entities
+            </button>
+          )}
+          <button
+            onClick={() => setContinuousScreeningView('alerts')}
+            className={`py-4 px-1 border-b-2 font-medium text-sm ${
+              continuousScreeningView === 'alerts'
+                ? 'border-blue-500 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+            }`}
+          >
+            Alerts
+          </button>
+        </nav>
+      </div>
+    );
+
+    return (
+      <div className="min-h-screen bg-gray-50">
+        {renderSubNavigation()}
+        
+        {continuousScreeningView === 'watchlists' && (
+          <WatchlistManager 
+            onSelectWatchlist={handleSelectWatchlist}
+            selectedWatchlistId={selectedWatchlist?.id}
+          />
+        )}
+        
+        {continuousScreeningView === 'entities' && selectedWatchlist && (
+          <MonitoredEntities 
+            watchlistId={selectedWatchlist.id}
+            watchlistName={selectedWatchlist.name}
+          />
+        )}
+        
+        {continuousScreeningView === 'alerts' && (
+          <AlertsDashboard 
+            watchlistId={selectedWatchlist?.id}
+          />
+        )}
+      </div>
+    );
   };
 
   const DashboardView = () => (
@@ -2584,10 +2705,32 @@ const MainApp = () => {
           </div>
         )}
 
+        {/* Clean Screening Banner (0 matches) with 1-Click Attestation LBC/FT */}
+        {currentSearchId && results.length === 0 && !isLoading && !error && (
+          <div className="mb-6 bg-green-50 border border-green-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <CheckCircle className="h-6 w-6 text-green-600 flex-shrink-0" />
+              <div>
+                <h4 className="font-semibold text-green-900">Aucune correspondance détectée (CONFORME)</h4>
+                <p className="text-sm text-green-700">
+                  Filtrage enregistré (#{currentSearchId}). Téléchargez l'attestation horodatée pour votre dossier d'audit LBC/FT.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => downloadAttestationPdf(currentSearchId, { decision: 'CONFORME' })}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-green-700 hover:bg-green-800 text-white text-sm font-medium rounded-lg shadow-sm transition-colors whitespace-nowrap"
+            >
+              <FileText className="h-4 w-4" />
+              Attestation LBC/FT (PDF)
+            </button>
+          </div>
+        )}
+
         {/* Search Results */}
         {results.length > 0 && (
           <div className="mb-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <h3 className="text-xl font-semibold">
                 Search Results ({results.length})
                 {searchInfo?.total?.value && searchInfo.total.value > results.length && (
@@ -2597,11 +2740,23 @@ const MainApp = () => {
                 )}
               </h3>
               
-              {searchInfo?.total?.value && searchInfo.total.value > searchFilters.limit && (
-                <div className="text-sm text-blue-600 bg-blue-50 px-3 py-1 rounded-full">
-                  Limited to {searchFilters.limit} results • {searchInfo.total.value} total found
-                </div>
-              )}
+              <div className="flex items-center gap-3">
+                {searchInfo?.total?.value && searchInfo.total.value > searchFilters.limit && (
+                  <div className="text-sm text-blue-600 bg-blue-50 px-3 py-1 rounded-full">
+                    Limited to {searchFilters.limit} results • {searchInfo.total.value} total found
+                  </div>
+                )}
+                {currentSearchId && (
+                  <button
+                    onClick={() => downloadAttestationPdf(currentSearchId)}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-lg shadow-sm transition-colors"
+                    title="Télécharger l'Attestation de Filtrage LBC/FT (PDF)"
+                  >
+                    <FileText className="h-4 w-4" />
+                    Attestation LBC/FT (PDF)
+                  </button>
+                )}
+              </div>
             </div>
             
             <div className="space-y-4">
@@ -3409,6 +3564,13 @@ const MainApp = () => {
                     title="Search again"
                   >
                     <Search className="h-4 w-4" />
+                  </button>
+                  <button 
+                    onClick={() => downloadAttestationPdf(item.id, { decision: item.results_count === 0 ? 'CONFORME' : 'EN_COURS' })}
+                    className="p-2 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors" 
+                    title="Télécharger l'Attestation de Filtrage LBC/FT (PDF)"
+                  >
+                    <FileText className="h-4 w-4" />
                   </button>
                   <button 
                     onClick={() => loadSearchDetails(item.id)}
@@ -6050,6 +6212,7 @@ const MainApp = () => {
               {[
                 { id: 'dashboard', label: 'Dashboard', icon: Globe },
                 { id: 'search', label: 'Sanctions & PEP Screening', icon: Search },
+                { id: 'continuous', label: 'Continuous Screening', icon: Activity },
                 { id: 'batch', label: 'Batch Upload', icon: Upload },
                 { id: 'entities', label: 'Sanctioned Entities', icon: Building2 },
                 { id: 'history', label: 'Search History', icon: History },
@@ -6110,6 +6273,17 @@ const MainApp = () => {
                     <Eye className="h-5 w-5 flex-shrink-0" />
                     <span className="truncate">Audit Logs</span>
                   </button>
+                  <button
+                    onClick={() => setActiveTab('control-missions')}
+                    className={`w-full flex items-center gap-3 px-3 py-3 text-sm font-medium rounded-lg transition-colors text-left ${
+                      activeTab === 'control-missions'
+                        ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600'
+                        : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Briefcase className="h-5 w-5 flex-shrink-0" />
+                    <span className="truncate">Control Missions</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -6120,6 +6294,7 @@ const MainApp = () => {
         <main className="flex-1 overflow-y-auto p-6">
         {activeTab === 'dashboard' && <DashboardView />}
         {activeTab === 'search' && <SearchView />}
+        {activeTab === 'continuous' && <ContinuousScreeningView />}
         {activeTab === 'batch' && <BatchUpload />}
         {activeTab === 'entities' && <EntityManagement isAdmin={isAdmin} />}
         {activeTab === 'history' && <HistoryView />}
@@ -6130,6 +6305,7 @@ const MainApp = () => {
         {activeTab === 'users' && isAdmin && <StandaloneUserManagement />}
         {activeTab === 'documentation' && isAdmin && <Documentation />}
         {activeTab === 'audit' && isAdmin && <AuditView />}
+        {activeTab === 'control-missions' && isAdmin && <ControlMissions />}
       </main>
       </div>
 

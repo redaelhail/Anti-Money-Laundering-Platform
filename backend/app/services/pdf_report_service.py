@@ -5,6 +5,8 @@ Generates comprehensive PDF reports for sanctions screening results and complian
 """
 
 import logging
+import hashlib
+from xml.sax.saxutils import escape as xml_escape
 from typing import Dict, Any, List, Optional, Union
 from datetime import datetime, timedelta
 from io import BytesIO
@@ -481,6 +483,400 @@ class PDFReportService:
             logger.error(f"Error generating batch PDF report: {str(e)}")
             raise HTTPException(status_code=500, detail=f"Failed to generate PDF report: {str(e)}")
     
+    def generate_lbc_ft_attestation(
+        self,
+        search_history_id: int,
+        user_id: int,
+        decision: Optional[str] = None,
+        justification: Optional[str] = None,
+        entity_identifier: Optional[str] = None,
+        lists_checked: Optional[List[str]] = None,
+        include_matches: bool = True
+    ) -> Dict[str, Any]:
+        """
+        Generate an audit-ready French LBC/FT Compliance Certificate
+        (Attestation de Filtrage LBC/FT - Loi 43-05 / ANRF / ACAPS).
+
+        Returns a dict with:
+            - buffer: BytesIO containing the PDF
+            - reference_id: Unique certificate reference
+            - integrity_hash: SHA-256 verification hash
+            - filename: Suggested PDF filename
+        """
+        if not REPORTLAB_AVAILABLE:
+            raise HTTPException(status_code=500, detail="PDF generation not available - ReportLab not installed")
+
+        try:
+            search_history = self.db.query(SearchHistory).filter(
+                SearchHistory.id == search_history_id,
+                SearchHistory.user_id == user_id
+            ).first()
+
+            if not search_history:
+                raise HTTPException(status_code=404, detail="Search history not found")
+
+            user = self.db.query(User).filter(User.id == user_id).first()
+            notes = self.db.query(SearchNote).filter(
+                SearchNote.search_history_id == search_history_id
+            ).order_by(SearchNote.created_at.desc()).all()
+
+            generated_at = datetime.utcnow()
+            screened_at = search_history.created_at or generated_at
+
+            # Determine default decision if not explicitly provided
+            results_count = search_history.results_count or 0
+            normalized_decision = (decision or ("CONFORME" if results_count == 0 else "EN_COURS")).upper()
+            decision_meta = {
+                "CONFORME": ("CONFORME — Aucune correspondance avérée", colors.HexColor("#14532D"), colors.HexColor("#DCFCE7")),
+                "FAUX_POSITIF": ("FAUX POSITIF — Correspondance écartée après analyse", colors.HexColor("#14532D"), colors.HexColor("#DCFCE7")),
+                "EN_COURS": ("EN COURS D'ANALYSE — Vérification analyste requise", colors.HexColor("#78350F"), colors.HexColor("#FEF3C7")),
+                "MATCH_CONFIRME": ("CORRESPONDANCE CONFIRMÉE — Escalade / DS requise", colors.HexColor("#7F1D1D"), colors.HexColor("#FEE2E2")),
+            }
+            decision_label, decision_fg, decision_bg = decision_meta.get(
+                normalized_decision,
+                (normalized_decision, colors.HexColor("#1E3A5F"), colors.HexColor("#E0F2FE"))
+            )
+
+            # Determine lists checked
+            resolved_lists = list(lists_checked) if lists_checked else [
+                "CNASNU (Liste Nationale — Résolutions CSNU 1267 / 1373)",
+                "Sanctions Internationales (ONU, Union Européenne, OFAC SDN, UK OFSI)",
+                "PPE Maroc & International (Personnes Politiquement Exposées)"
+            ]
+
+            # Build deterministic SHA-256 integrity hash
+            operator_str = f"{user.full_name} <{user.email}>" if user else f"User #{user_id}"
+            hash_payload = json.dumps({
+                "search_id": search_history.id,
+                "query": search_history.query,
+                "entity_identifier": entity_identifier or "",
+                "screened_at": screened_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "generated_at": generated_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "operator": operator_str,
+                "results_count": results_count,
+                "risk_level": search_history.risk_level or "LOW",
+                "decision": normalized_decision,
+                "justification": justification or "",
+                "lists_checked": resolved_lists,
+            }, sort_keys=True, ensure_ascii=False)
+            integrity_hash = hashlib.sha256(hash_payload.encode("utf-8")).hexdigest()
+            reference_id = f"SG-LBC-{generated_at.strftime('%Y%m%d')}-{search_history.id}-{integrity_hash[:8].upper()}"
+
+            # Styles for the certificate
+            navy = colors.HexColor("#0F2942")
+            slate = colors.HexColor("#475569")
+            border_gray = colors.HexColor("#CBD5E1")
+            light_bg = colors.HexColor("#F8FAFC")
+
+            banner_title = ParagraphStyle(
+                "AttestationBannerTitle",
+                parent=self.styles["Heading1"],
+                fontName="Helvetica-Bold",
+                fontSize=15,
+                leading=19,
+                textColor=colors.white,
+                alignment=TA_LEFT,
+                spaceAfter=2,
+            )
+            banner_sub = ParagraphStyle(
+                "AttestationBannerSub",
+                parent=self.styles["Normal"],
+                fontName="Helvetica",
+                fontSize=9,
+                leading=12,
+                textColor=colors.HexColor("#CBD5E1"),
+                alignment=TA_LEFT,
+            )
+            section_heading = ParagraphStyle(
+                "AttestationSection",
+                parent=self.styles["Heading2"],
+                fontName="Helvetica-Bold",
+                fontSize=11,
+                leading=14,
+                textColor=navy,
+                spaceBefore=12,
+                spaceAfter=6,
+            )
+            cell_label = ParagraphStyle(
+                "AttestationCellLabel",
+                parent=self.styles["Normal"],
+                fontName="Helvetica-Bold",
+                fontSize=8.5,
+                leading=11,
+                textColor=navy,
+            )
+            cell_value = ParagraphStyle(
+                "AttestationCellValue",
+                parent=self.styles["Normal"],
+                fontName="Helvetica",
+                fontSize=8.5,
+                leading=11,
+                textColor=colors.HexColor("#0F172A"),
+            )
+            small_muted = ParagraphStyle(
+                "AttestationMuted",
+                parent=self.styles["Normal"],
+                fontName="Helvetica",
+                fontSize=7.5,
+                leading=10,
+                textColor=slate,
+                alignment=TA_JUSTIFY,
+            )
+
+            buffer = BytesIO()
+            doc = SimpleDocTemplate(
+                buffer,
+                pagesize=A4,
+                rightMargin=42,
+                leftMargin=42,
+                topMargin=36,
+                bottomMargin=36,
+            )
+            page_width = A4[0] - 84  # usable width (~511pt)
+            content = []
+
+            # 1. Header Banner
+            banner_table = Table(
+                [[
+                    Paragraph("ATTESTATION DE FILTRAGE LBC/FT", banner_title),
+                    Paragraph(
+                        f"<b>Réf. :</b> {xml_escape(reference_id)}<br/>"
+                        f"<b>Émise le :</b> {generated_at.strftime('%Y-%m-%d %H:%M:%S UTC')}",
+                        ParagraphStyle("BannerRight", parent=banner_sub, alignment=TA_RIGHT, textColor=colors.white)
+                    ),
+                ], [
+                    Paragraph(
+                        "Vérification de Conformité — Loi n° 43-05 (ANRF / ACAPS / BAM)",
+                        banner_sub
+                    ),
+                    Paragraph("SanctionsGuard Pro", ParagraphStyle("BannerBrand", parent=banner_sub, alignment=TA_RIGHT)),
+                ]],
+                colWidths=[page_width * 0.62, page_width * 0.38],
+            )
+            banner_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), navy),
+                ("TOPPADDING", (0, 0), (-1, 0), 12),
+                ("BOTTOMPADDING", (0, 1), (-1, 1), 12),
+                ("LEFTPADDING", (0, 0), (0, -1), 14),
+                ("RIGHTPADDING", (1, 0), (1, -1), 14),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ]))
+            content.append(banner_table)
+            content.append(Spacer(1, 10))
+
+            # 2. Decision Status Box
+            status_table = Table(
+                [[
+                    Paragraph(
+                        f"<b>DÉCISION / STATUT DU FILTRAGE :</b> {xml_escape(decision_label)}",
+                        ParagraphStyle("StatusText", parent=cell_value, fontName="Helvetica-Bold", fontSize=10, textColor=decision_fg)
+                    )
+                ]],
+                colWidths=[page_width],
+            )
+            status_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), decision_bg),
+                ("BOX", (0, 0), (-1, -1), 1, decision_fg),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("LEFTPADDING", (0, 0), (-1, -1), 12),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+            ]))
+            content.append(status_table)
+            content.append(Spacer(1, 8))
+
+            # 3. Section 1: Identification de l'Entité & Opérateur
+            content.append(Paragraph("1. Identification de l'Entité Filtrée & Traçabilité", section_heading))
+            type_map = {
+                "Person": "Personne Physique",
+                "Company": "Personne Morale",
+                "Organization": "Organisation",
+                "LegalEntity": "Entité Juridique",
+            }
+            entity_type_fr = type_map.get(search_history.search_type or "", search_history.search_type or "Non spécifié")
+            risk_map = {"HIGH": "ÉLEVÉ", "MEDIUM": "MOYEN", "LOW": "FAIBLE"}
+            risk_fr = risk_map.get((search_history.risk_level or "LOW").upper(), search_history.risk_level or "FAIBLE")
+
+            id_rows = [
+                [Paragraph("Nom / Raison Sociale", cell_label), Paragraph(xml_escape(search_history.query or "N/A"), cell_value)],
+                [Paragraph("Type d'Entité", cell_label), Paragraph(xml_escape(entity_type_fr), cell_value)],
+                [Paragraph("Identifiant (CIN / RC / ICE / Passeport)", cell_label), Paragraph(xml_escape(entity_identifier or "Non renseigné"), cell_value)],
+                [Paragraph("Date & Heure du Filtrage (UTC)", cell_label), Paragraph(screened_at.strftime("%Y-%m-%d %H:%M:%S UTC"), cell_value)],
+                [Paragraph("Opérateur / Analyste", cell_label), Paragraph(xml_escape(operator_str), cell_value)],
+                [Paragraph("Entité Assujettie (Organisation)", cell_label), Paragraph(xml_escape((user.organization if user and user.organization else None) or "Non renseignée"), cell_value)],
+                [Paragraph("ID Technique du Filtrage", cell_label), Paragraph(f"#{search_history.id} (temps d'exécution : {search_history.execution_time_ms or 0} ms)", cell_value)],
+            ]
+            id_table = Table(id_rows, colWidths=[page_width * 0.36, page_width * 0.64])
+            id_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (0, -1), light_bg),
+                ("GRID", (0, 0), (-1, -1), 0.5, border_gray),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            content.append(id_table)
+
+            # 4. Section 2: Périmètre et Listes Consultées
+            content.append(Paragraph("2. Périmètre & Listes de Sanctions / PPE Consultées", section_heading))
+            lists_bullets = "<br/>".join([f"• {xml_escape(item)}" for item in resolved_lists])
+            scope_rows = [
+                [Paragraph("Source / Moteur de Filtrage", cell_label), Paragraph(xml_escape(search_history.data_source or "opensanctions"), cell_value)],
+                [Paragraph("Listes & Référentiels Vérifiés", cell_label), Paragraph(lists_bullets, cell_value)],
+                [Paragraph("Correspondances Détectées", cell_label), Paragraph(f"{results_count} correspondance(s) potentielle(s) — Niveau de risque : <b>{xml_escape(risk_fr)}</b>", cell_value)],
+            ]
+            scope_table = Table(scope_rows, colWidths=[page_width * 0.36, page_width * 0.64])
+            scope_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (0, -1), light_bg),
+                ("GRID", (0, 0), (-1, -1), 0.5, border_gray),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            content.append(scope_table)
+
+            # 5. Section 3: Résultats & Correspondances
+            content.append(Paragraph("3. Détail des Correspondances", section_heading))
+            raw_results = []
+            if include_matches and search_history.results_data:
+                if isinstance(search_history.results_data, list):
+                    raw_results = search_history.results_data
+                elif isinstance(search_history.results_data, dict):
+                    raw_results = search_history.results_data.get("results", []) or []
+
+            if raw_results:
+                match_rows = [[
+                    Paragraph("<b>Entité Détectée</b>", ParagraphStyle("TH", parent=cell_label, textColor=colors.white)),
+                    Paragraph("<b>Score</b>", ParagraphStyle("TH", parent=cell_label, textColor=colors.white)),
+                    Paragraph("<b>Risque</b>", ParagraphStyle("TH", parent=cell_label, textColor=colors.white)),
+                    Paragraph("<b>Liste / Dataset</b>", ParagraphStyle("TH", parent=cell_label, textColor=colors.white)),
+                    Paragraph("<b>Type</b>", ParagraphStyle("TH", parent=cell_label, textColor=colors.white)),
+                ]]
+                for res in raw_results[:10]:
+                    score_val = res.get("score", 0)
+                    score_str = f"{score_val:.2f}" if isinstance(score_val, (int, float)) else "N/A"
+                    r_level = self._get_risk_level_from_score(score_val)
+                    datasets_val = res.get("datasets") or ([res.get("dataset")] if res.get("dataset") else ["N/A"])
+                    ds_str = ", ".join(str(d) for d in datasets_val[:2]) if isinstance(datasets_val, list) else str(datasets_val)
+                    match_rows.append([
+                        Paragraph(xml_escape(str(res.get("caption", "Inconnu"))[:60]), cell_value),
+                        Paragraph(score_str, cell_value),
+                        Paragraph(xml_escape(risk_map.get(r_level, r_level)), cell_value),
+                        Paragraph(xml_escape(ds_str[:40]), cell_value),
+                        Paragraph(xml_escape(str(res.get("schema", "N/A"))), cell_value),
+                    ])
+                match_table = Table(
+                    match_rows,
+                    colWidths=[page_width * 0.34, page_width * 0.11, page_width * 0.13, page_width * 0.28, page_width * 0.14]
+                )
+                match_table.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), navy),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, light_bg]),
+                    ("GRID", (0, 0), (-1, -1), 0.5, border_gray),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ]))
+                content.append(match_table)
+                if len(raw_results) > 10:
+                    content.append(Spacer(1, 4))
+                    content.append(Paragraph(
+                        f"Note : Affichage limité aux 10 premières correspondances sur {len(raw_results)} détectées.",
+                        small_muted
+                    ))
+            else:
+                content.append(Paragraph(
+                    "Aucune correspondance détectée dans les listes consultées à la date et l'heure du filtrage.",
+                    cell_value
+                ))
+
+            # 6. Section 4: Justification & Notes d'Analyse
+            content.append(Paragraph("4. Justification de l'Analyste & Notes de Conformité", section_heading))
+            justification_parts = []
+            if justification:
+                justification_parts.append(f"<b>Note de décision :</b> {xml_escape(justification)}")
+            elif search_history.notes:
+                justification_parts.append(f"<b>Note de filtrage :</b> {xml_escape(search_history.notes)}")
+            for n in notes[:5]:
+                note_date = n.created_at.strftime("%Y-%m-%d %H:%M UTC") if n.created_at else ""
+                justification_parts.append(
+                    f"<b>[{xml_escape(note_date)}] {xml_escape(n.entity_name or '')} :</b> "
+                    f"{xml_escape((n.note_text or '')[:300])}"
+                )
+            if not justification_parts:
+                justification_parts.append("Aucune observation complémentaire enregistrée.")
+
+            just_table = Table(
+                [[Paragraph("<br/>".join(justification_parts), cell_value)]],
+                colWidths=[page_width]
+            )
+            just_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), light_bg),
+                ("BOX", (0, 0), (-1, -1), 0.5, border_gray),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ]))
+            content.append(just_table)
+            content.append(Spacer(1, 14))
+
+            # 7. Signature & Integrity Footer
+            sig_table = Table(
+                [[
+                    Paragraph("<b>Signature du Responsable Conformité / Opérateur :</b><br/><br/><br/>______________________________", cell_value),
+                    Paragraph(
+                        f"<b>Empreinte d'Intégrité (SHA-256) :</b><br/>"
+                        f"<font name='Courier' size='7'>{integrity_hash[:32]}<br/>{integrity_hash[32:]}</font><br/>"
+                        f"<b>Référence :</b> {xml_escape(reference_id)}",
+                        cell_value
+                    ),
+                ]],
+                colWidths=[page_width * 0.48, page_width * 0.52],
+            )
+            sig_table.setStyle(TableStyle([
+                ("BOX", (0, 0), (-1, -1), 0.5, border_gray),
+                ("LINEBEFORE", (1, 0), (1, -1), 0.5, border_gray),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            content.append(sig_table)
+            content.append(Spacer(1, 10))
+
+            # Legal disclaimer
+            content.append(Paragraph(
+                "<b>Mention légale :</b> Ce document est généré automatiquement par SanctionsGuard Pro à des fins de traçabilité "
+                "et de conservation des preuves de filtrage (Loi n° 43-05 relative à la lutte contre le blanchiment de capitaux). "
+                "Cet outil constitue une aide à la décision ; l'appréciation finale, la levée de doute et la responsabilité "
+                "réglementaire incombent exclusivement à l'entité assujettie et à son Responsable de la Conformité.",
+                small_muted
+            ))
+
+            doc.build(content)
+            buffer.seek(0)
+
+            filename = f"attestation_lbc_ft_{search_history.id}_{generated_at.strftime('%Y%m%d_%H%M%S')}.pdf"
+            return {
+                "buffer": buffer,
+                "reference_id": reference_id,
+                "integrity_hash": integrity_hash,
+                "filename": filename,
+            }
+
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error generating LBC/FT attestation PDF: {str(e)}")
+            raise HTTPException(status_code=500, detail=f"Failed to generate LBC/FT attestation: {str(e)}")
+
     def _get_risk_level_from_score(self, score: Union[int, float]) -> str:
         """Convert numeric score to risk level"""
         if isinstance(score, (int, float)):

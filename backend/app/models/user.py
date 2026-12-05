@@ -30,3 +30,4 @@ class User(Base):
     search_history = relationship("SearchHistory", back_populates="user")
     starred_entities = relationship("StarredEntity", back_populates="user")
     audit_logs = relationship("AuditLog", back_populates="user")
+    watchlists = relationship("Watchlist", back_populates="user")

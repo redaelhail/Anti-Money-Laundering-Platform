@@ -17,66 +17,92 @@ class MoroccanEntitiesService:
     
     def __init__(self):
         self.logger = logging.getLogger(__name__)
-        self.jsonl_file_path = self._find_jsonl_file()
+        self.datasets_dir = self._find_datasets_dir()
+        self.jsonl_file_path = os.path.join(self.datasets_dir, "moroccan-entities.jsonl") if self.datasets_dir else None
         self.entities = []
         self.last_modified = None
         self._load_entities_from_file()
     
-    def _find_jsonl_file(self) -> Optional[str]:
-        """Find the moroccan-entities.jsonl file"""
-        possible_paths = [
-            "/app/custom-datasets/moroccan-entities.jsonl",  # Docker path
-            "custom-datasets/moroccan-entities.jsonl",      # Relative path
-            "../custom-datasets/moroccan-entities.jsonl",   # Parent dir
-            "../../custom-datasets/moroccan-entities.jsonl" # Two levels up
+    def _find_datasets_dir(self) -> Optional[str]:
+        """Find the custom-datasets directory"""
+        possible_dirs = [
+            "/app/custom-datasets",  # Docker path
+            "custom-datasets",       # Relative path
+            "../custom-datasets",    # Parent dir
+            "../../custom-datasets"  # Two levels up
         ]
-        
-        for path in possible_paths:
-            if os.path.exists(path):
-                self.logger.info(f"Found moroccan-entities.jsonl at: {path}")
-                return path
-        
-        self.logger.warning("moroccan-entities.jsonl file not found, using fallback hardcoded data")
+        for d in possible_dirs:
+            if os.path.isdir(d):
+                self.logger.info(f"Found custom-datasets directory at: {d}")
+                return d
+        self.logger.warning("custom-datasets directory not found, using fallback hardcoded data")
         return None
+
+    def _get_active_jsonl_files(self) -> List[str]:
+        """Return all active *.jsonl files in custom-datasets/ (excluding backups/old/raw duplicates)"""
+        if not self.datasets_dir or not os.path.isdir(self.datasets_dir):
+            return []
+        ignored_suffixes = ("-old.jsonl", "-backup.jsonl")
+        ignored_names = {"moroccan_councillors.jsonl"}
+        files = []
+        for name in sorted(os.listdir(self.datasets_dir)):
+            if not name.endswith(".jsonl"):
+                continue
+            if name in ignored_names or name.endswith(ignored_suffixes):
+                continue
+            full_path = os.path.join(self.datasets_dir, name)
+            if os.path.isfile(full_path) and os.path.getsize(full_path) > 0:
+                files.append(full_path)
+        return files
     
     def _load_entities_from_file(self):
-        """Load entities from JSONL file or fallback to hardcoded data"""
-        if not self.jsonl_file_path or not os.path.exists(self.jsonl_file_path):
-            self.logger.warning("JSONL file not available, using hardcoded fallback data")
+        """Load entities from all active JSONL files in custom-datasets/ (hot-reloads on change)"""
+        active_files = self._get_active_jsonl_files()
+        if not active_files:
+            self.logger.warning("No active JSONL files available, using hardcoded fallback data")
             self.entities = self._load_fallback_entities()
             return
         
         try:
-            current_modified = os.path.getmtime(self.jsonl_file_path)
+            current_signature = tuple((p, os.path.getmtime(p)) for p in active_files)
             
-            # Only reload if file has been modified
-            if self.last_modified is not None and current_modified <= self.last_modified:
+            # Only reload if files were added, removed, or modified
+            if self.last_modified is not None and current_signature == self.last_modified:
                 return
             
-            self.logger.info(f"Loading entities from {self.jsonl_file_path}")
+            self.logger.info(f"Loading entities from {len(active_files)} custom JSONL file(s): {[os.path.basename(p) for p in active_files]}")
             entities = []
+            seen_ids = set()
             
-            with open(self.jsonl_file_path, 'r', encoding='utf-8') as f:
-                for line_num, line in enumerate(f, 1):
-                    line = line.strip()
-                    if not line:  # Skip empty lines
-                        continue
-                        
-                    try:
-                        entity_data = json.loads(line)
-                        enhanced_entity = self._enhance_jsonl_entity(entity_data)
-                        entities.append(enhanced_entity)
-                    except json.JSONDecodeError as e:
-                        self.logger.error(f"Invalid JSON on line {line_num}: {e}")
-                        continue
+            for file_path in active_files:
+                default_dataset = Path(file_path).stem.replace("-", "_")
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    for line_num, line in enumerate(f, 1):
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            entity_data = json.loads(line)
+                            ent_id = entity_data.get("id")
+                            if ent_id and ent_id in seen_ids:
+                                continue
+                            if ent_id:
+                                seen_ids.add(ent_id)
+                            if not entity_data.get("datasets"):
+                                entity_data["datasets"] = [default_dataset]
+                            enhanced_entity = self._enhance_jsonl_entity(entity_data)
+                            entities.append(enhanced_entity)
+                        except json.JSONDecodeError as e:
+                            self.logger.error(f"Invalid JSON in {file_path} line {line_num}: {e}")
+                            continue
             
             self.entities = entities
-            self.last_modified = current_modified
-            self.logger.info(f"Successfully loaded {len(entities)} entities from JSONL file")
+            self.last_modified = current_signature
+            self.logger.info(f"Successfully loaded {len(entities)} entities from {len(active_files)} JSONL file(s)")
             
         except Exception as e:
-            self.logger.error(f"Failed to load JSONL file: {e}")
-            if not self.entities:  # Only use fallback if no entities loaded yet
+            self.logger.error(f"Failed to load JSONL files: {e}")
+            if not self.entities:
                 self.entities = self._load_fallback_entities()
     
     def _enhance_jsonl_entity(self, entity_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -103,7 +129,7 @@ class MoroccanEntitiesService:
             "schema": entity_data.get("schema", "Person"),
             "caption": caption,
             "properties": properties,
-            "datasets": ["moroccan_entities"],
+            "datasets": entity_data.get("datasets") or ["moroccan_entities"],
             "referents": [],
             "target": True,
             "first_seen": datetime.now().isoformat(),
@@ -225,59 +251,61 @@ class MoroccanEntitiesService:
         return results
     
     def _calculate_relevance_score(self, entity: Dict[str, Any], query: str) -> float:
-        """Calculate relevance score for an entity against a query"""
-        score = 0.0
+        """Calculate normalized relevance score (0.0 - 1.0) for an entity against a query"""
         properties = entity.get("properties", {})
-        
-        # Check names and aliases
         names = properties.get("name", []) + properties.get("weakAlias", [])
+        if not names:
+            return 0.0
+
+        query_tokens = [t for t in re.split(r"[\s,.\-_/]+", query) if len(t) >= 2]
+        best_score = 0.0
+
         for name in names:
-            name_lower = name.lower()
+            if not isinstance(name, str):
+                continue
+            name_lower = name.lower().strip()
+            if not name_lower:
+                continue
+
+            if query == name_lower:
+                return 1.0
+
             if query in name_lower:
-                # Exact substring match
-                score += 0.8
-            elif self._fuzzy_match(query, name_lower):
-                # Fuzzy match
-                score += 0.6
-            # Also check individual words
-            query_words = query.split()
-            name_words = name_lower.split()
-            for q_word in query_words:
-                for n_word in name_words:
-                    if q_word in n_word or n_word in q_word:
-                        score += 0.3
-        
-        # Check caption
-        caption = entity.get("caption", "").lower()
-        if query in caption:
-            score += 0.7
-        elif self._fuzzy_match(query, caption):
-            score += 0.5
-        # Also check individual words in caption
-        query_words = query.split()
-        caption_words = caption.split()
-        for q_word in query_words:
-            for c_word in caption_words:
-                if q_word in c_word or c_word in q_word:
-                    score += 0.2
-        
-        # Check positions and notes  
-        positions = properties.get("position", [])
-        notes = properties.get("notes", [])
-        
-        for text_list in [positions, notes]:
-            for text in text_list:
-                text_lower = text.lower()
-                if query in text_lower:
-                    score += 0.4
-                elif self._fuzzy_match(query, text_lower):
-                    score += 0.2
-        
-        # Boost score for country match
-        if query == "morocco" or query == "moroccan" or query == "ma":
-            score += 0.3
-            
-        return min(score, 1.0)  # Cap at 1.0
+                ratio = len(query) / max(len(name_lower), 1)
+                best_score = max(best_score, min(0.98, 0.88 + 0.10 * ratio))
+                continue
+
+            if not query_tokens:
+                continue
+
+            name_tokens = [t for t in re.split(r"[\s,.\-_/]+", name_lower) if len(t) >= 2]
+            if not name_tokens:
+                continue
+
+            matched = 0.0
+            for qt in query_tokens:
+                if qt in name_tokens:
+                    matched += 1.0
+                elif len(qt) >= 3 and any(nt.startswith(qt) for nt in name_tokens):
+                    matched += 0.8
+
+            if matched > 0:
+                coverage = matched / len(query_tokens)
+                if coverage >= 0.99:
+                    best_score = max(best_score, 0.86)
+                elif len(query_tokens) == 1 and matched >= 0.8:
+                    best_score = max(best_score, 0.72 * matched)
+                elif len(query_tokens) > 1 and coverage >= 0.5:
+                    best_score = max(best_score, 0.45 + 0.35 * coverage)
+
+        if best_score == 0.0 and len(query) >= 4:
+            for field in ("position", "notes", "classification"):
+                for val in properties.get(field, []):
+                    if isinstance(val, str) and query in val.lower():
+                        best_score = max(best_score, 0.42)
+                        break
+
+        return round(min(best_score, 1.0), 4)
     
     def _passes_moroccan_filters(self, entity: Dict[str, Any], 
                                risk_level: Optional[List[str]] = None,

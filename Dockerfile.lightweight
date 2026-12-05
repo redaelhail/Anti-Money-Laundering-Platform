@@ -1,0 +1,27 @@
+# Lightweight single-container Dockerfile for Free 512MB PaaS tiers (Render / Koyeb / Fly.io)
+# Runs FastAPI + in-memory public-domain JSONL datasets (no Elasticsearch / Yente / Redis required)
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    libpq-dev \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY backend/ ./
+COPY custom-datasets/*.jsonl ./custom-datasets/
+
+ENV LIGHTWEIGHT_MODE=true
+ENV AUTO_INIT_DB=true
+ENV ENVIRONMENT=production
+ENV DEBUG=false
+ENV PYTHONUNBUFFERED=1
+
+EXPOSE 8000
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

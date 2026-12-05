@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1.endpoints import search, health, auth, entities, risk_scoring, search_history, audit, reports, collaboration, data_sources, documentation
+from app.api.v1.endpoints import search, health, auth, entities, risk_scoring, search_history, audit, reports, collaboration, data_sources, documentation, watchlists, control_missions
 
 api_router = APIRouter()
 api_router.include_router(health.router, prefix="/health", tags=["health"])
@@ -19,3 +19,9 @@ api_router.include_router(data_sources.router, prefix="/data-sources", tags=["da
 
 # Admin Documentation Access
 api_router.include_router(documentation.router, prefix="/documentation", tags=["admin_documentation"])
+
+# Continuous Screening Features - Watchlists and Alerts
+api_router.include_router(watchlists.router, prefix="/monitoring", tags=["continuous_screening"])
+
+# Control Missions Management
+api_router.include_router(control_missions.router, prefix="/control-missions", tags=["control_missions"])

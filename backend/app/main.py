@@ -10,13 +10,41 @@ logger = structlog.get_logger()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting SanctionsGuard Pro API")
+    logger.info("Starting SanctionsGuard Pro API", lightweight_mode=settings.LIGHTWEIGHT_MODE)
+    if settings.AUTO_INIT_DB:
+        try:
+            from app.database import Base, engine, SessionLocal
+            import app.models  # noqa: F401 - ensure all SQLAlchemy models are registered
+            from app.models.user import User, UserRole
+            from app.core.auth import get_password_hash
+
+            Base.metadata.create_all(bind=engine)
+            db = SessionLocal()
+            try:
+                if db.query(User).count() == 0:
+                    admin = User(
+                        email=settings.DEFAULT_ADMIN_EMAIL,
+                        username="admin",
+                        hashed_password=get_password_hash(settings.DEFAULT_ADMIN_PASSWORD),
+                        full_name="Responsable Conformité (Demo)",
+                        role=UserRole.ADMIN.value,
+                        organization="SanctionsGuard Pro Demo",
+                        is_active=True,
+                        is_superuser=True,
+                    )
+                    db.add(admin)
+                    db.commit()
+                    logger.info("Seeded default admin user", email=settings.DEFAULT_ADMIN_EMAIL)
+            finally:
+                db.close()
+        except Exception as init_err:
+            logger.warning("Auto DB init skipped or failed", error=str(init_err))
     yield
     logger.info("Shutting down SanctionsGuard Pro API")
 
 app = FastAPI(
     title="SanctionsGuard Pro API",
-    description="Professional Sanctions Screening Platform for Moroccan Financial Institutions",
+    description="Professional Sanctions Screening Platform for Regulated Institutions",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
@@ -29,16 +57,20 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Attestation-Reference", "X-Attestation-Hash", "Content-Disposition"],
 )
 
 app.include_router(api_router, prefix="/api/v1")
 
 @app.get("/health")
 async def health_check():
+    from app.services.moroccan_entities import moroccan_entities_service
     return {
         "status": "healthy",
         "service": "SanctionsGuard Pro",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "mode": "lightweight" if settings.LIGHTWEIGHT_MODE else "full",
+        "local_records_loaded": len(moroccan_entities_service.entities),
     }
 
 @app.get("/")

@@ -30,6 +30,113 @@ class BatchReportRequest(BaseModel):
     include_summary: bool = True
     include_details: bool = False
 
+
+class AttestationRequest(BaseModel):
+    decision: Optional[str] = None  # CONFORME, FAUX_POSITIF, EN_COURS, MATCH_CONFIRME
+    justification: Optional[str] = None
+    entity_identifier: Optional[str] = None  # CIN, RC, ICE, Passeport
+    lists_checked: Optional[List[str]] = None
+    include_matches: bool = True
+
+
+@router.get("/attestation/{search_history_id}")
+async def generate_lbc_ft_attestation_get(
+    search_history_id: int,
+    request: Request,
+    decision: Optional[str] = Query(None, description="Analyst decision: CONFORME, FAUX_POSITIF, EN_COURS, MATCH_CONFIRME"),
+    justification: Optional[str] = Query(None, description="Analyst justification note"),
+    entity_identifier: Optional[str] = Query(None, description="Entity identifier (CIN, RC, ICE, Passport)"),
+    include_matches: bool = Query(True, description="Include detected matches table"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_analyst_or_above)
+) -> StreamingResponse:
+    """
+    1-Click French LBC/FT Compliance Certificate (Attestation de Filtrage LBC/FT)
+    """
+    return _build_attestation_response(
+        search_history_id=search_history_id,
+        request=request,
+        db=db,
+        current_user=current_user,
+        decision=decision,
+        justification=justification,
+        entity_identifier=entity_identifier,
+        lists_checked=None,
+        include_matches=include_matches,
+    )
+
+
+@router.post("/attestation/{search_history_id}")
+async def generate_lbc_ft_attestation_post(
+    search_history_id: int,
+    payload: AttestationRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_analyst_or_above)
+) -> StreamingResponse:
+    """
+    Generate French LBC/FT Compliance Certificate with full analyst decision & justification
+    """
+    return _build_attestation_response(
+        search_history_id=search_history_id,
+        request=request,
+        db=db,
+        current_user=current_user,
+        decision=payload.decision,
+        justification=payload.justification,
+        entity_identifier=payload.entity_identifier,
+        lists_checked=payload.lists_checked,
+        include_matches=payload.include_matches,
+    )
+
+
+def _build_attestation_response(
+    search_history_id: int,
+    request: Request,
+    db: Session,
+    current_user: User,
+    decision: Optional[str],
+    justification: Optional[str],
+    entity_identifier: Optional[str],
+    lists_checked: Optional[List[str]],
+    include_matches: bool,
+) -> StreamingResponse:
+    try:
+        pdf_service = get_pdf_report_service(db)
+        result = pdf_service.generate_lbc_ft_attestation(
+            search_history_id=search_history_id,
+            user_id=current_user.id,
+            decision=decision,
+            justification=justification,
+            entity_identifier=entity_identifier,
+            lists_checked=lists_checked,
+            include_matches=include_matches,
+        )
+
+        audit_service = get_audit_service(db)
+        audit_service.log_export(
+            user_id=current_user.id,
+            export_type="PDF_ATTESTATION_LBC_FT",
+            resource=f"attestation_{search_history_id}_{result['reference_id']}",
+            request=request,
+            record_count=1,
+        )
+
+        return StreamingResponse(
+            content=result["buffer"],
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{result["filename"]}"',
+                "X-Attestation-Reference": result["reference_id"],
+                "X-Attestation-Hash": result["integrity_hash"],
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error generating LBC/FT attestation PDF: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to generate LBC/FT attestation: {str(e)}")
+
 @router.get("/individual/{search_history_id}")
 async def generate_individual_report(
     search_history_id: int,
@@ -72,7 +179,7 @@ async def generate_individual_report(
         
         # Return PDF as streaming response
         return StreamingResponse(
-            io=pdf_buffer,
+            content=pdf_buffer,
             media_type="application/pdf",
             headers={"Content-Disposition": f"attachment; filename={filename}"}
         )
@@ -130,7 +237,7 @@ async def generate_batch_report(
         
         # Return PDF as streaming response
         return StreamingResponse(
-            io=pdf_buffer,
+            content=pdf_buffer,
             media_type="application/pdf",
             headers={"Content-Disposition": f"attachment; filename={filename}"}
         )
@@ -187,7 +294,7 @@ async def generate_compliance_report(
         
         # Return PDF as streaming response
         return StreamingResponse(
-            io=pdf_buffer,
+            content=pdf_buffer,
             media_type="application/pdf",
             headers={"Content-Disposition": f"attachment; filename={filename}"}
         )
@@ -239,6 +346,7 @@ async def get_report_status(
         return {
             "pdf_generation_available": REPORTLAB_AVAILABLE,
             "available_report_types": [
+                "lbc_ft_attestation",
                 "individual_search",
                 "batch_report",
                 "compliance_report"
@@ -288,6 +396,19 @@ async def get_report_templates(
             return []
         
         templates = [
+            {
+                "id": "lbc_ft_attestation",
+                "name": "Attestation de Filtrage LBC/FT (Loi 43-05)",
+                "description": "Certificat PDF horodaté et signé numériquement (SHA-256) pour preuve d'audit ACAPS / ANRF",
+                "parameters": [
+                    {"name": "search_history_id", "type": "integer", "required": True, "description": "ID du filtrage"},
+                    {"name": "decision", "type": "string", "required": False, "description": "CONFORME, FAUX_POSITIF, EN_COURS, MATCH_CONFIRME"},
+                    {"name": "justification", "type": "string", "required": False, "description": "Justification de l'analyste"},
+                    {"name": "entity_identifier", "type": "string", "required": False, "description": "CIN / RC / ICE / Passeport"}
+                ],
+                "endpoint": "/api/v1/reports/attestation/{search_history_id}",
+                "method": "POST"
+            },
             {
                 "id": "individual_search",
                 "name": "Individual Search Report",

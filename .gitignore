@@ -55,8 +55,12 @@ scripts/__pycache__/
 .pytest_cache/
 .coverage
 
-# Custom datasets (may contain sensitive data)
-custom-datasets/
+# Custom datasets (keep only verified public-domain JSONL lists tracked)
+custom-datasets/*
+!custom-datasets/moroccan-entities.jsonl
+!custom-datasets/un-consolidated-sanctions.jsonl
+!custom-datasets/ofac-sdn-sanctions.jsonl
+!custom-datasets/peps-ma-wikidata.jsonl
 TafraData/
 
 # Documentation (auto-generated)

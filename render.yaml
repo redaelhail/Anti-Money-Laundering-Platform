@@ -1,0 +1,29 @@
+# Render Blueprint — Free 24/7 Lightweight Backend (512MB RAM, no Elasticsearch/Yente)
+# Connect a free Neon.tech or Supabase PostgreSQL URL as DATABASE_URL.
+services:
+  - type: web
+    name: sanctionsguard-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile.lightweight
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: LIGHTWEIGHT_MODE
+        value: "true"
+      - key: AUTO_INIT_DB
+        value: "true"
+      - key: ENVIRONMENT
+        value: "production"
+      - key: DEBUG
+        value: "false"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false  # Paste your free Neon / Supabase PostgreSQL URL in Render dashboard
+      - key: CORS_ORIGINS
+        value: '["https://sanctionsguard-pro.pages.dev","http://localhost:3000"]'
+      - key: DEFAULT_ADMIN_EMAIL
+        value: "admin@sanctionsguard.com"
+      - key: DEFAULT_ADMIN_PASSWORD
+        sync: false  # Set a strong demo password in Render dashboard
