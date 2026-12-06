@@ -2669,7 +2669,7 @@ class AISearchRequest(BaseModel):
     query: str
     dataset: str = "default"
     limit: int = 10
-    max_steps: int = 3
+    max_steps: int = 1
 
 
 async def _execute_agent_tool_search(

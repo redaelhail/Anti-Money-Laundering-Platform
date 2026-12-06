@@ -31,7 +31,8 @@ Your job:
 1. Parse the user's free-text screening query to extract the target entity name and any identifying details (birth year/date, place of birth, nationality/country, role/position, organization, ID/passport).
 2. Use the `search_entities` tool to search the sanctions/PEP database.
    - IMPORTANT: Pass ONLY the clean entity name in `query` (do NOT include words like "born 1965", "from Casablanca", or job titles in `query`, because keyword search works best on the name itself).
-   - If the first search returns 0 results or no plausible match, you may retry up to 2 times with transliteration/spelling variants (e.g., Mohamed vs Mohammed, Ben Ali vs Benali) or surname-only.
+   - Make at most 2–3 targeted searches total (the clean name, plus at most 1–2 spelling/transliteration variants if the first search has no plausible match). Do NOT repeat similar queries.
+   - If the target entity is clearly NOT present in the database candidates, stop searching and return `"matches": []` with a clear explanation in `summary`.
 3. Carefully compare every candidate returned by the tool against ALL details in the user's query (name, aliases, birth date/year, birthplace, nationality/country, position/role, organization, topics).
 4. Return ONLY a valid JSON object (no markdown fences, no extra text) with this exact structure:
 {
@@ -235,7 +236,7 @@ class AISearchAgentService:
         user_query: str,
         search_fn: SearchToolCallable,
         limit: int = 10,
-        max_steps: int = 3,
+        max_steps: int = 1,
     ) -> Dict[str, Any]:
         """Run the AI search agent loop and return matched full entities + agent metadata."""
         messages: List[Dict[str, Any]] = [
@@ -251,11 +252,24 @@ class AISearchAgentService:
         async with httpx.AsyncClient(timeout=float(self.timeout)) as client:
             for step in range(max_steps + 1):
                 is_last_step = step == max_steps
+                if is_last_step:
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Stop searching now. Based ONLY on the candidates already retrieved, "
+                                "return the final JSON object with extracted_criteria, summary, and matches "
+                                "(use matches: [] if none of the candidates match the target person)."
+                            ),
+                        }
+                    )
+
                 data = await self._chat_completion(
                     client=client,
                     messages=messages,
                     tools=None if is_last_step else SEARCH_TOOL_SCHEMA,
                     tool_choice=None if is_last_step else "auto",
+                    max_tokens=2048 if is_last_step else 1500,
                 )
 
                 usage = data.get("usage") or {}
@@ -269,6 +283,9 @@ class AISearchAgentService:
                 if not tool_calls:
                     final_content = msg.get("content") or ""
                     break
+
+                # Cap parallel tool calls per turn to avoid excessive redundant queries
+                tool_calls = tool_calls[:3]
 
                 # Append assistant message containing tool_calls
                 assistant_msg: Dict[str, Any] = {
@@ -365,11 +382,14 @@ class AISearchAgentService:
             extracted_criteria = parsed.get("extracted_criteria") or {}
             summary = parsed.get("summary") or ""
         else:
-            # Graceful fallback if LLM output wasn't valid JSON
-            logger.warning("AI search agent returned non-JSON final output; using fallback.")
+            # Never return unverified candidates as false-positive matches if JSON parsing fails
+            logger.warning("AI search agent returned non-JSON final output; returning empty matches.")
             extracted_criteria = {}
-            summary = final_content.strip()[:500] or "AI search completed."
-            matched_entities = list(candidates_by_id.values())[:limit]
+            summary = (
+                final_content.strip()[:500]
+                or f"Reviewed {len(candidates_by_id)} candidate(s), but none were confirmed as a match for this query."
+            )
+            matched_entities = []
 
         return {
             "results": matched_entities,
