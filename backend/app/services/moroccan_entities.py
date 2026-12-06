@@ -5,13 +5,31 @@ This service provides access to a custom dataset of Moroccan politically exposed
 and key entities for enhanced local screening.
 """
 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 import json
 import re
 import os
+import unicodedata
+from difflib import SequenceMatcher
 from datetime import datetime
 from pathlib import Path
 import logging
+
+try:
+    from Levenshtein import ratio as _levenshtein_ratio
+except ImportError:
+    def _levenshtein_ratio(a: str, b: str) -> float:
+        return SequenceMatcher(None, a, b).ratio()
+
+_TOKEN_SPLIT_RE = re.compile(r"[\s,.\-_/()'\"]+")
+
+
+def _normalize_text(text: str) -> str:
+    """Lowercase and strip Latin diacritics while preserving Arabic/non-Latin scripts."""
+    nfkd = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    return stripped.lower().strip()
+
 
 class MoroccanEntitiesService:
     
@@ -20,6 +38,7 @@ class MoroccanEntitiesService:
         self.datasets_dir = self._find_datasets_dir()
         self.jsonl_file_path = os.path.join(self.datasets_dir, "moroccan-entities.jsonl") if self.datasets_dir else None
         self.entities = []
+        self._search_index: List[List[Tuple[str, str, Tuple[str, ...]]]] = []
         self.last_modified = None
         self._load_entities_from_file()
     
@@ -61,6 +80,7 @@ class MoroccanEntitiesService:
         if not active_files:
             self.logger.warning("No active JSONL files available, using hardcoded fallback data")
             self.entities = self._load_fallback_entities()
+            self._build_search_index()
             return
         
         try:
@@ -97,6 +117,7 @@ class MoroccanEntitiesService:
                             continue
             
             self.entities = entities
+            self._build_search_index()
             self.last_modified = current_signature
             self.logger.info(f"Successfully loaded {len(entities)} entities from {len(active_files)} JSONL file(s)")
             
@@ -104,6 +125,33 @@ class MoroccanEntitiesService:
             self.logger.error(f"Failed to load JSONL files: {e}")
             if not self.entities:
                 self.entities = self._load_fallback_entities()
+                self._build_search_index()
+
+    def _build_search_index(self) -> None:
+        """Pre-normalize entity names & aliases for fast in-memory fuzzy search."""
+        index: List[List[Tuple[str, str, Tuple[str, ...]]]] = []
+        for entity in self.entities:
+            props = entity.get("properties") or {}
+            raw_names = (
+                (props.get("name") or [])
+                + (props.get("alias") or [])
+                + (props.get("weakAlias") or [])
+                + (props.get("previousName") or [])
+            )
+            entries: List[Tuple[str, str, Tuple[str, ...]]] = []
+            seen = set()
+            for raw in raw_names:
+                if not isinstance(raw, str):
+                    continue
+                norm = _normalize_text(raw)
+                if not norm or norm in seen:
+                    continue
+                seen.add(norm)
+                tokens = tuple(t for t in _TOKEN_SPLIT_RE.split(norm) if len(t) >= 2)
+                nospace = "".join(tokens)
+                entries.append((norm, nospace, tokens))
+            index.append(entries)
+        self._search_index = index
     
     def _enhance_jsonl_entity(self, entity_data: Dict[str, Any]) -> Dict[str, Any]:
         """Convert JSONL entity to full FollowTheMoney structure"""
@@ -226,10 +274,15 @@ class MoroccanEntitiesService:
         if not query or len(query.strip()) < 2:
             return []
         
-        query = query.lower().strip()
+        query_norm = _normalize_text(query)
+        query_tokens = [t for t in _TOKEN_SPLIT_RE.split(query_norm) if len(t) >= 2]
+        query_nospace = "".join(query_tokens)
         results = []
-        
-        for entity in self.entities:
+
+        if len(self._search_index) != len(self.entities):
+            self._build_search_index()
+
+        for idx, entity in enumerate(self.entities):
             # Apply schema filter
             if schema_filter and entity.get("schema") != schema_filter:
                 continue
@@ -239,8 +292,14 @@ class MoroccanEntitiesService:
                                                region, position_type, mandate_year):
                 continue
                 
-            # Calculate relevance score
-            score = self._calculate_relevance_score(entity, query)
+            # Calculate relevance score (exact + prefix + Levenshtein fuzzy)
+            score = self._calculate_relevance_score(
+                entity,
+                query_norm,
+                indexed_names=self._search_index[idx],
+                query_tokens=query_tokens,
+                query_nospace=query_nospace,
+            )
             if score > 0.3:  # Minimum relevance threshold
                 entity_copy = entity.copy()
                 entity_copy["score"] = score
@@ -250,23 +309,43 @@ class MoroccanEntitiesService:
         results.sort(key=lambda x: x.get("score", 0), reverse=True)
         return results
     
-    def _calculate_relevance_score(self, entity: Dict[str, Any], query: str) -> float:
-        """Calculate normalized relevance score (0.0 - 1.0) for an entity against a query"""
-        properties = entity.get("properties", {})
-        names = properties.get("name", []) + properties.get("weakAlias", [])
-        if not names:
+    def _calculate_relevance_score(
+        self,
+        entity: Dict[str, Any],
+        query: str,
+        indexed_names: Optional[List[Tuple[str, str, Tuple[str, ...]]]] = None,
+        query_tokens: Optional[List[str]] = None,
+        query_nospace: Optional[str] = None,
+    ) -> float:
+        """Calculate normalized relevance score (0.0 - 1.0) with Levenshtein fuzzy matching."""
+        if indexed_names is None:
+            properties = entity.get("properties", {})
+            raw_names = (
+                properties.get("name", [])
+                + properties.get("alias", [])
+                + properties.get("weakAlias", [])
+                + properties.get("previousName", [])
+            )
+            indexed_names = []
+            for name in raw_names:
+                if isinstance(name, str):
+                    norm = _normalize_text(name)
+                    if norm:
+                        toks = tuple(t for t in _TOKEN_SPLIT_RE.split(norm) if len(t) >= 2)
+                        indexed_names.append((norm, "".join(toks), toks))
+
+        if not indexed_names:
             return 0.0
 
-        query_tokens = [t for t in re.split(r"[\s,.\-_/]+", query) if len(t) >= 2]
+        if query_tokens is None:
+            query_tokens = [t for t in _TOKEN_SPLIT_RE.split(query) if len(t) >= 2]
+        if query_nospace is None:
+            query_nospace = "".join(query_tokens)
+
+        q_nospace_len = len(query_nospace)
         best_score = 0.0
 
-        for name in names:
-            if not isinstance(name, str):
-                continue
-            name_lower = name.lower().strip()
-            if not name_lower:
-                continue
-
+        for name_lower, name_nospace, name_tokens in indexed_names:
             if query == name_lower:
                 return 1.0
 
@@ -275,30 +354,50 @@ class MoroccanEntitiesService:
                 best_score = max(best_score, min(0.98, 0.88 + 0.10 * ratio))
                 continue
 
-            if not query_tokens:
-                continue
-
-            name_tokens = [t for t in re.split(r"[\s,.\-_/]+", name_lower) if len(t) >= 2]
-            if not name_tokens:
+            if not query_tokens or not name_tokens:
                 continue
 
             matched = 0.0
             for qt in query_tokens:
+                qlen = len(qt)
                 if qt in name_tokens:
                     matched += 1.0
-                elif len(qt) >= 3 and any(nt.startswith(qt) for nt in name_tokens):
-                    matched += 0.8
+                    continue
+
+                best_tok = 0.0
+                max_len_diff = max(2, qlen // 2)
+                for nt in name_tokens:
+                    if qlen >= 3 and nt.startswith(qt):
+                        best_tok = max(best_tok, 0.85)
+                        continue
+                    # Fast length + shared-character guard before Levenshtein
+                    if qlen >= 3 and abs(qlen - len(nt)) <= max_len_diff:
+                        # Cheap character-overlap prefilter: at least half of query chars must appear
+                        if len(set(qt) & set(nt)) * 2 >= min(qlen, len(nt)):
+                            sim = _levenshtein_ratio(qt, nt)
+                            if sim >= 0.72:
+                                best_tok = max(best_tok, sim * 0.92)
+                matched += best_tok
 
             if matched > 0:
                 coverage = matched / len(query_tokens)
                 if coverage >= 0.99:
                     best_score = max(best_score, 0.86)
-                elif len(query_tokens) == 1 and matched >= 0.8:
-                    best_score = max(best_score, 0.72 * matched)
+                elif len(query_tokens) == 1 and matched >= 0.65:
+                    best_score = max(best_score, 0.78 * matched)
                 elif len(query_tokens) > 1 and coverage >= 0.5:
-                    best_score = max(best_score, 0.45 + 0.35 * coverage)
+                    best_score = max(best_score, 0.42 + 0.42 * coverage)
+
+            # Joined-name fuzzy fallback (handles split/merged typos like 'BenAli' vs 'Ben Ali')
+            if best_score < 0.75 and q_nospace_len >= 5 and name_nospace:
+                nlen = len(name_nospace)
+                if abs(q_nospace_len - nlen) <= max(3, q_nospace_len // 3):
+                    full_sim = _levenshtein_ratio(query_nospace, name_nospace)
+                    if full_sim >= 0.76:
+                        best_score = max(best_score, full_sim * 0.90)
 
         if best_score == 0.0 and len(query) >= 4:
+            properties = entity.get("properties", {})
             for field in ("position", "notes", "classification"):
                 for val in properties.get(field, []):
                     if isinstance(val, str) and query in val.lower():
