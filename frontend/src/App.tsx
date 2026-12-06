@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
-import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Copy, Briefcase } from 'lucide-react';
+import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Copy, Briefcase, Sparkles } from 'lucide-react';
 import EntityManagement from './components/EntityManagement';
 import BatchUpload from './components/BatchUpload';
 import Documentation from './components/Documentation';
@@ -221,6 +221,8 @@ const MainApp = () => {
 
   const [activeTab, setActiveTab] = useState('search');
   const [searchQuery, setSearchQuery] = useState(''); // Only used for the main search tab
+  const [aiSearchMode, setAiSearchMode] = useState(false);
+  const aiSearchModeRef = useRef(false);
   const [results, setResults] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -1214,26 +1216,36 @@ const MainApp = () => {
     setSearchInfo(null);
     
     try {
-      
-      // Build request body with enhanced search parameters
-      const requestBody = { 
-        query: query,
-        dataset: searchFilters.dataset || 'default',
-        limit: searchFilters.limit,  // Use user-selected limit
-        // Client-side display flags (not sent to OpenSanctions API)
-        fuzzy: true,  // For UI display only
-        simple: true, // For UI display only
-        // Add non-empty filters using correct OpenSanctions API parameters
-        ...(searchFilters.schema && searchFilters.schema !== '' && { schema: searchFilters.schema }),
-        ...(searchFilters.countries && searchFilters.countries.length > 0 && { countries: searchFilters.countries }),
-        ...(searchFilters.topics && searchFilters.topics.length > 0 && { topics: searchFilters.topics }),
-        ...(searchFilters.datasets && searchFilters.datasets.length > 0 && { datasets: searchFilters.datasets }),
-        // Match quality threshold
-        threshold: searchFilters.threshold
-      };
-      
       const token = localStorage.getItem('access_token');
-      const response = await fetch(`${API_BASE_URL}/api/v1/search/entities`, {
+      const isAiMode = aiSearchModeRef.current;
+
+      const endpoint = isAiMode
+        ? `${API_BASE_URL}/api/v1/search/ai-agent`
+        : `${API_BASE_URL}/api/v1/search/entities`;
+
+      const requestBody = isAiMode
+        ? {
+            query: query,
+            dataset: searchFilters.dataset || 'default',
+            limit: searchFilters.limit || 10,
+          }
+        : {
+            query: query,
+            dataset: searchFilters.dataset || 'default',
+            limit: searchFilters.limit,  // Use user-selected limit
+            // Client-side display flags (not sent to OpenSanctions API)
+            fuzzy: true,  // For UI display only
+            simple: true, // For UI display only
+            // Add non-empty filters using correct OpenSanctions API parameters
+            ...(searchFilters.schema && searchFilters.schema !== '' && { schema: searchFilters.schema }),
+            ...(searchFilters.countries && searchFilters.countries.length > 0 && { countries: searchFilters.countries }),
+            ...(searchFilters.topics && searchFilters.topics.length > 0 && { topics: searchFilters.topics }),
+            ...(searchFilters.datasets && searchFilters.datasets.length > 0 && { datasets: searchFilters.datasets }),
+            // Match quality threshold
+            threshold: searchFilters.threshold
+          };
+
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -2582,11 +2594,50 @@ const MainApp = () => {
 
       {/* Search Interface */}
       <div className="bg-white p-6 rounded-lg shadow border">
-        <h2 className="text-xl font-semibold mb-6">Advanced Sanctions Screening</h2>
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+          <h2 className="text-xl font-semibold">Advanced Sanctions Screening</h2>
+          <div className="inline-flex rounded-lg border border-gray-200 bg-gray-100 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setAiSearchMode(false);
+                aiSearchModeRef.current = false;
+              }}
+              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                !aiSearchMode
+                  ? 'bg-white text-gray-900 shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <Search className="h-4 w-4" />
+              Standard Search
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAiSearchMode(true);
+                aiSearchModeRef.current = true;
+              }}
+              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                aiSearchMode
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-gray-600 hover:text-indigo-700'
+              }`}
+            >
+              <Sparkles className="h-4 w-4" />
+              AI Agent Search
+            </button>
+          </div>
+        </div>
         
-        <div className="flex gap-4 mb-6">
+        <div className="flex gap-4 mb-3">
           <SearchInput 
             inputRef={searchInputRef}
+            placeholder={
+              aiSearchMode
+                ? "Describe who to screen (e.g. 'Mohammed Benali, born 1965 in Casablanca, politician')..."
+                : "Enter name, company, or ID (fuzzy matching enabled)..."
+            }
             onSearch={performSearch}
             disabled={isLoading}
           />
@@ -2611,12 +2662,21 @@ const MainApp = () => {
           <button
             onClick={() => performSearch(searchInputRef.current?.value || '')}
             disabled={isLoading}
-            className="px-8 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 font-medium"
+            className={`px-8 py-3 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 font-medium whitespace-nowrap ${
+              aiSearchMode
+                ? 'bg-indigo-600 hover:bg-indigo-700'
+                : 'bg-blue-600 hover:bg-blue-700'
+            }`}
           >
             {isLoading ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" />
-                Searching...
+                {aiSearchMode ? 'AI Analyzing...' : 'Searching...'}
+              </>
+            ) : aiSearchMode ? (
+              <>
+                <Sparkles className="h-5 w-5" />
+                AI Search
               </>
             ) : (
               <>
@@ -2626,6 +2686,13 @@ const MainApp = () => {
             )}
           </button>
         </div>
+
+        {aiSearchMode && (
+          <p className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2 mb-6">
+            AI Agent extracts the name and details (birth year, place, nationality, role), queries the sanctions &amp; PEP lists, and ranks the best matches with reasoning.
+          </p>
+        )}
+        {!aiSearchMode && <div className="mb-3" />}
 
         {/* Debug OpenSanctions API URL */}
         {debugOpenSanctionsUrl && (
@@ -2727,6 +2794,55 @@ const MainApp = () => {
           </div>
         )}
 
+        {/* AI Agent Analysis Banner */}
+        {searchInfo?.agent && (
+          <div className="mb-6 bg-indigo-50/70 border border-indigo-200 rounded-lg p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-5 w-5 text-indigo-600" />
+                <h3 className="font-semibold text-indigo-950">AI Agent Screening Summary</h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-indigo-700">
+                <span className="bg-white border border-indigo-200 px-2 py-0.5 rounded-full">
+                  Reviewed {searchInfo.candidates_reviewed ?? 0} candidates
+                </span>
+                {searchInfo.agent.searches_performed?.length > 0 && (
+                  <span className="bg-white border border-indigo-200 px-2 py-0.5 rounded-full">
+                    Queries: {searchInfo.agent.searches_performed.map((s: any) => `"${s.query}"`).join(', ')}
+                  </span>
+                )}
+              </div>
+            </div>
+            {searchInfo.agent.summary && (
+              <p className="text-sm text-indigo-950 mb-3">{searchInfo.agent.summary}</p>
+            )}
+            {searchInfo.agent.extracted_criteria && (
+              <div className="flex flex-wrap gap-2 text-xs">
+                {searchInfo.agent.extracted_criteria.name && (
+                  <span className="px-2.5 py-1 bg-white border border-indigo-200 rounded-md text-indigo-900">
+                    <strong>Name:</strong> {searchInfo.agent.extracted_criteria.name}
+                  </span>
+                )}
+                {searchInfo.agent.extracted_criteria.birth_year && (
+                  <span className="px-2.5 py-1 bg-white border border-indigo-200 rounded-md text-indigo-900">
+                    <strong>Birth:</strong> {searchInfo.agent.extracted_criteria.birth_year}
+                  </span>
+                )}
+                {searchInfo.agent.extracted_criteria.location && (
+                  <span className="px-2.5 py-1 bg-white border border-indigo-200 rounded-md text-indigo-900">
+                    <strong>Location:</strong> {searchInfo.agent.extracted_criteria.location}
+                  </span>
+                )}
+                {searchInfo.agent.extracted_criteria.role_or_context && (
+                  <span className="px-2.5 py-1 bg-white border border-indigo-200 rounded-md text-indigo-900">
+                    <strong>Context:</strong> {searchInfo.agent.extracted_criteria.role_or_context}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Search Results */}
         {results.length > 0 && (
           <div className="mb-6">
@@ -2800,6 +2916,37 @@ const MainApp = () => {
                         </span>
                       </div>
                       
+                      {/* AI Match Assessment (when returned by AI Agent) */}
+                      {result.ai_match && (
+                        <div className="mb-4 p-3 rounded-lg bg-indigo-50/60 border border-indigo-200 text-sm">
+                          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                            <Sparkles className="h-4 w-4 text-indigo-600" />
+                            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                              result.ai_match.match_level === 'HIGH'
+                                ? 'bg-red-100 text-red-800 border border-red-200'
+                                : result.ai_match.match_level === 'MEDIUM'
+                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                : 'bg-gray-100 text-gray-800 border border-gray-200'
+                            }`}>
+                              AI Confidence: {result.ai_match.confidence}% ({result.ai_match.match_level})
+                            </span>
+                            {(result.ai_match.matched_attributes || []).map((attr: string, i: number) => (
+                              <span key={`m-${i}`} className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-xs font-medium">
+                                ✓ {attr}
+                              </span>
+                            ))}
+                            {(result.ai_match.mismatched_attributes || []).map((attr: string, i: number) => (
+                              <span key={`x-${i}`} className="px-2 py-0.5 bg-amber-100 text-amber-900 rounded text-xs font-medium">
+                                ≠ {attr}
+                              </span>
+                            ))}
+                          </div>
+                          {result.ai_match.reasoning && (
+                            <p className="text-indigo-950 text-xs leading-relaxed">{result.ai_match.reasoning}</p>
+                          )}
+                        </div>
+                      )}
+
                       {/* Basic Information Grid */}
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-sm mb-4">
                         {result.properties?.birthDate && (

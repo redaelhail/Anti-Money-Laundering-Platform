@@ -23,6 +23,7 @@ from app.services.moroccan_entities import moroccan_entities_service
 from app.services.fuzzy_matching import fuzzy_matching_service, FuzzyMatchingService
 from app.services.batch_processing import batch_processing_service
 from app.services.audit_service import get_audit_service
+from app.services.ai_search_agent import ai_search_agent_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -2662,3 +2663,130 @@ async def save_batch_to_history(db: Session, batch_result, filename: str, user_i
     except Exception as e:
         logger.error(f"Failed to save batch to history: {e}")
         db.rollback()
+
+
+class AISearchRequest(BaseModel):
+    query: str
+    dataset: str = "default"
+    limit: int = 10
+    max_steps: int = 3
+
+
+async def _execute_agent_tool_search(
+    query: str,
+    schema: Optional[str] = None,
+    countries: Optional[List[str]] = None,
+    limit: int = 15,
+    dataset: str = "default",
+) -> List[Dict[str, Any]]:
+    """Unified search tool used by the AI Search Agent (local custom datasets + OpenSanctions)."""
+    if not query or not query.strip():
+        return []
+
+    combined: List[Dict[str, Any]] = []
+    seen_ids = set()
+
+    # 1. Local custom datasets (always fast & in-memory)
+    try:
+        local_matches = moroccan_entities_service.search_entities(
+            query.strip(),
+            schema_filter=schema if schema and schema != "Thing" else None,
+        )
+        for ent in local_matches:
+            ent_id = ent.get("id")
+            if ent_id and ent_id not in seen_ids:
+                seen_ids.add(ent_id)
+                combined.append(ent)
+    except Exception as e:
+        logger.warning(f"AI agent local dataset search failed for '{query}': {e}")
+
+    # 2. OpenSanctions / Yente API when not in lightweight mode
+    if not settings.LIGHTWEIGHT_MODE:
+        try:
+            params: Dict[str, Any] = {
+                "q": query.strip(),
+                "limit": limit,
+                "fuzzy": True,
+                "simple": True,
+            }
+            if schema and schema != "Thing":
+                params["schema"] = schema
+            if countries:
+                params["countries"] = countries
+
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{settings.OPENSANCTIONS_BASE_URL}/search/{dataset}",
+                    params=params,
+                )
+                if resp.status_code == 200:
+                    os_results = resp.json().get("results", [])
+                    for ent in os_results:
+                        ent_id = ent.get("id")
+                        if ent_id and ent_id not in seen_ids:
+                            seen_ids.add(ent_id)
+                            combined.append(ent)
+        except Exception as e:
+            logger.warning(f"AI agent OpenSanctions search unavailable for '{query}': {e}")
+
+    return combined[:limit]
+
+
+@router.post("/ai-agent")
+async def ai_agent_search(
+    request: AISearchRequest,
+    http_request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_analyst_or_above),
+) -> Dict[str, Any]:
+    """
+    AI-assisted natural language sanctions screening.
+    Accepts free-text queries (e.g. name + birth year + city + role), extracts clean
+    search terms, queries the sanctions/PEP database, and returns ranked best matches
+    with reasoning.
+    """
+    if not request.query or not request.query.strip():
+        raise HTTPException(status_code=400, detail="Search query cannot be empty")
+
+    async def _search_tool(
+        q: str,
+        schema: Optional[str] = None,
+        countries: Optional[List[str]] = None,
+        tool_limit: int = 15,
+    ) -> List[Dict[str, Any]]:
+        return await _execute_agent_tool_search(
+            query=q,
+            schema=schema,
+            countries=countries,
+            limit=tool_limit,
+            dataset=request.dataset,
+        )
+
+    try:
+        result = await ai_search_agent_service.run_search(
+            user_query=request.query.strip(),
+            search_fn=_search_tool,
+            limit=max(1, min(request.limit, 25)),
+            max_steps=max(1, min(request.max_steps, 4)),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        logger.error(f"AI search agent failed: {e}", exc_info=True)
+        raise HTTPException(status_code=502, detail=f"AI search agent error: {str(e)}")
+
+    # Save to search history so starring, notes, and audit trail work identically
+    try:
+        history_req = SearchRequest(
+            query=request.query.strip(),
+            dataset=request.dataset,
+            limit=request.limit,
+        )
+        search_history_id = await save_search_to_history(
+            db, history_req, result["results"], "ai_search_agent", current_user.id
+        )
+        result["search_history_id"] = search_history_id
+    except Exception as e:
+        logger.warning(f"Failed to save AI search to history: {e}")
+
+    return result

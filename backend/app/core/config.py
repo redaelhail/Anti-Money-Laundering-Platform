@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     MOROCCO_HIGH_RISK_THRESHOLD: float = 80.0
     MOROCCO_MEDIUM_RISK_THRESHOLD: float = 50.0
     
+    # NVIDIA NIM AI Search Agent
+    NVIDIA_API_KEY: Optional[str] = None
+    NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
+    NVIDIA_MODEL: str = "mistralai/mistral-large-4-1t-a52b"
+    NVIDIA_TIMEOUT: int = 60
+
     # Environment
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
@@ -42,7 +48,7 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     
     class Config:
-        env_file = ".env"
+        env_file = (".env", "../.env")
         extra = "ignore"
 
 settings = Settings()

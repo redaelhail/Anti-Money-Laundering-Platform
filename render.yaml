@@ -27,3 +27,7 @@ services:
         value: "admin@sanctionsguard.com"
       - key: DEFAULT_ADMIN_PASSWORD
         sync: false  # Set a strong demo password in Render dashboard
+      - key: NVIDIA_API_KEY
+        sync: false  # Paste your build.nvidia.com API key in Render dashboard
+      - key: NVIDIA_MODEL
+        value: "mistralai/mistral-large-4-1t-a52b"
