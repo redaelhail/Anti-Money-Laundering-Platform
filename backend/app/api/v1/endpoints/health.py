@@ -7,7 +7,7 @@ router = APIRouter()
 async def health_status() -> Dict[str, Any]:
     return {
         "status": "healthy",
-        "service": "SanctionsGuard Pro API",
+        "service": "AtlasWatch API",
         "version": "1.0.0",
         "environment": "development"
     }

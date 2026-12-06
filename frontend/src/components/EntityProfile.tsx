@@ -79,9 +79,7 @@ const EntityProfile: React.FC<EntityProfileProps> = ({ entityId }) => {
     try {
       setLoading(true);
       setError(null);
-      
-      console.log('Fetching entity details for ID:', entityId);
-      
+
       const token = localStorage.getItem('access_token');
       if (!token) {
         throw new Error('No authentication token found');
@@ -93,16 +91,11 @@ const EntityProfile: React.FC<EntityProfileProps> = ({ entityId }) => {
         }
       });
 
-      console.log('Response status:', response.status);
-
       if (!response.ok) {
-        const errorText = await response.text();
-        console.error('API Error:', errorText);
-        throw new Error(`Failed to fetch entity details: ${response.status}`);
+        throw new Error(`Failed to fetch entity details (${response.status})`);
       }
 
       const data = await response.json();
-      console.log('Entity data received:', data);
       setEntity(data);
     } catch (err) {
       console.error('Error in fetchEntityDetails:', err);
@@ -176,8 +169,6 @@ const EntityProfile: React.FC<EntityProfileProps> = ({ entityId }) => {
       </div>
     );
   }
-
-  console.log('Rendering entity profile for:', entity.denomination);
 
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-6">

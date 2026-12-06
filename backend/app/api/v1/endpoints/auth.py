@@ -271,63 +271,6 @@ async def logout(
     
     return {"message": "Successfully logged out"}
 
-@router.get("/debug-admin")
-async def debug_admin_user(db: Session = Depends(get_db)) -> Dict[str, Any]:
-    """Debug endpoint to check admin user status (temporary)"""
-    try:
-        admin_email = "admin@sanctionsguard.com"
-        admin_password = "admin123"
-        
-        # Check if admin user exists
-        admin_user = db.query(User).filter(User.email == admin_email).first()
-        
-        if not admin_user:
-            # Create admin user if it doesn't exist
-            from app.core.auth import get_password_hash
-            
-            admin_user = User(
-                username="admin",
-                email=admin_email,
-                hashed_password=get_password_hash(admin_password),
-                full_name="System Administrator",
-                role="admin",
-                is_superuser=True,
-                is_active=True
-            )
-            
-            db.add(admin_user)
-            db.commit()
-            db.refresh(admin_user)
-            
-            return {
-                "status": "admin_user_created",
-                "message": "Admin user was created",
-                "email": admin_email,
-                "password": admin_password,
-                "user_id": admin_user.id
-            }
-        else:
-            from app.core.auth import verify_password
-            password_valid = verify_password(admin_password, admin_user.hashed_password)
-            
-            return {
-                "status": "admin_user_exists",
-                "message": "Admin user exists",
-                "email": admin_email,
-                "password": admin_password,
-                "user_id": admin_user.id,
-                "is_active": admin_user.is_active,
-                "is_superuser": admin_user.is_superuser,
-                "role": admin_user.role,
-                "password_valid": password_valid
-            }
-            
-    except Exception as e:
-        return {
-            "status": "error",
-            "message": f"Debug failed: {str(e)}"
-        }
-
 @router.get("/me", response_model=UserResponse)
 async def get_current_user_info(
     current_user: User = Depends(get_current_user)

@@ -643,37 +643,32 @@ def generate_fallback_response(request: SearchRequest, error_info: Dict[str, Any
     }
 
 def get_troubleshooting_tips(status: str) -> List[str]:
-    """Get troubleshooting tips based on error status"""
+    """Get operational guidance based on service status"""
     
     tips = {
         "initializing": [
-            "OpenSanctions is still starting up (can take 10-15 minutes)",
-            "Check logs: docker-compose logs opensanctions-api",
-            "Wait for data indexing to complete"
+            "The screening index is currently initializing.",
+            "Please retry your search in a few moments."
         ],
         "connection_error": [
-            "Check if OpenSanctions container is running: docker-compose ps",
-            "Verify network connectivity between containers",
-            "Try restarting: docker-compose restart opensanctions-api"
+            "The external sanctions service is temporarily unreachable.",
+            "Please try again shortly or contact your system administrator."
         ],
         "timeout": [
-            "OpenSanctions may be overloaded or slow",
-            "Check system resources (CPU/Memory)",
-            "Try restarting the service"
+            "The screening request timed out due to high load.",
+            "Try refining your search query or retrying shortly."
         ],
         "unhealthy": [
-            "OpenSanctions health check failed",
-            "Check Elasticsearch status: curl http://localhost:9200/_cluster/health",
-            "Check OpenSanctions logs for errors"
+            "The screening service health check reported a degraded state.",
+            "Please contact your system administrator if the issue persists."
         ],
         "dataset_not_found": [
-            "The requested dataset may not be available",
-            "Try using 'default' dataset",
-            "Check available datasets: curl http://localhost:9000/datasets"
+            "The requested dataset is currently unavailable.",
+            "Try searching across the default consolidated dataset."
         ]
     }
     
-    return tips.get(status, ["Check OpenSanctions logs and documentation"])
+    return tips.get(status, ["Please retry shortly or contact your system administrator."])
 
 @router.get("/history")
 async def get_search_history(

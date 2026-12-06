@@ -54,7 +54,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin, loading = false }) => {
             </svg>
           </div>
           <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900">
-            SanctionsGuard Pro
+            AtlasWatch
           </h2>
           <p className="mt-2 text-center text-sm text-gray-600">
             Sign in to access the sanctions screening platform
@@ -122,15 +122,6 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin, loading = false }) => {
             </button>
           </div>
 
-          <div className="text-center">
-            <div className="text-sm text-gray-600">
-              Default Admin Credentials:
-            </div>
-            <div className="text-xs text-gray-500 mt-1">
-              Email: admin@sanctionsguard.com<br />
-              Password: admin123
-            </div>
-          </div>
         </form>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
-import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Copy, Briefcase, Sparkles } from 'lucide-react';
+import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Briefcase, Sparkles, LogOut } from 'lucide-react';
 import EntityManagement from './components/EntityManagement';
 import BatchUpload from './components/BatchUpload';
 import Documentation from './components/Documentation';
@@ -9,13 +9,12 @@ import MonitoredEntities from './components/MonitoredEntities';
 import AlertsDashboard from './components/AlertsDashboard';
 import ControlMissions from './components/ControlMissions';
 
-// Simple Login Component
+// Authentication Login Component
 const LoginForm = () => {
-  const [email, setEmail] = useState('admin@sanctionsguard.com');
-  const [password, setPassword] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [debugInfo, setDebugInfo] = useState('');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,72 +22,68 @@ const LoginForm = () => {
     setLoading(true);
 
     try {
-      console.log('🔐 Attempting login with:', { email, password: '***' });
-      
       const response = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
 
-      console.log('📡 Login response status:', response.status);
-
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        console.log('❌ Login error data:', errorData);
-        throw new Error(errorData.detail || `Login failed (${response.status})`);
+        throw new Error(errorData.detail || `Authentication failed (${response.status})`);
       }
 
       const data = await response.json();
-      console.log('✅ Login successful:', data);
-      
       localStorage.setItem('access_token', data.access_token);
       localStorage.setItem('user', JSON.stringify(data.user));
       window.location.reload();
     } catch (err: any) {
-      console.error('❌ Login error:', err);
-      setError(err.message || 'Login failed - please check console for details');
+      setError(err.message || 'Unable to sign in. Please verify your credentials and try again.');
     } finally {
       setLoading(false);
     }
   };
 
-
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="max-w-md w-full space-y-8">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-gray-50 to-blue-50 px-4">
+      <div className="max-w-md w-full bg-white rounded-xl shadow-lg border border-gray-200 p-8 space-y-6">
         <div className="text-center">
-          <Shield className="mx-auto h-12 w-12 text-blue-600" />
-          <h2 className="mt-6 text-3xl font-bold text-gray-900">SanctionsGuard Pro</h2>
-          <p className="mt-2 text-sm text-gray-600">Sign in to access the platform</p>
+          <div className="mx-auto h-12 w-12 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm">
+            <Shield className="h-7 w-7 text-white" />
+          </div>
+          <h2 className="mt-4 text-2xl font-bold text-gray-900 tracking-tight">AtlasWatch</h2>
+          <p className="mt-1.5 text-sm text-gray-500">Sanctions, PEP &amp; AML Compliance Platform</p>
         </div>
 
-        <form className="mt-8 space-y-6" onSubmit={handleLogin}>
+        <form className="space-y-5" onSubmit={handleLogin}>
           {error && (
-            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
-              {error}
+            <div className="flex items-start gap-2.5 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+              <span>{error}</span>
             </div>
           )}
 
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700">Email</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Email Address</label>
               <input
                 type="email"
                 required
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-                placeholder="admin@sanctionsguard.com"
+                autoComplete="email"
+                className="block w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                placeholder="name@organization.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700">Password</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
               <input
                 type="password"
                 required
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-                placeholder="admin123"
+                autoComplete="current-password"
+                className="block w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                placeholder="Enter your password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -98,22 +93,16 @@ const LoginForm = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 transition-colors"
           >
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
-
-
-          {debugInfo && (
-            <div className="bg-blue-100 border border-blue-400 text-blue-700 px-4 py-3 rounded text-sm">
-              {debugInfo}
-            </div>
-          )}
-
-          <div className="text-center text-sm text-gray-500">
-            Default: admin@sanctionsguard.com / admin123
-          </div>
         </form>
+
+        <div className="pt-4 border-t border-gray-100 text-center text-xs text-gray-400">
+          Authorized compliance personnel only. All activity is audited.
+        </div>
       </div>
     </div>
   );
@@ -278,8 +267,14 @@ const MainApp = () => {
   const searchInputRef = useRef(null);
   const dashboardInputRef = useRef(null);
   
-  // Debug state for displaying OpenSanctions API URL
-  const [debugOpenSanctionsUrl, setDebugOpenSanctionsUrl] = useState('');
+  // Toast notification state
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'warning' | 'info' } | null>(null);
+  const toastTimerRef = useRef<any>(null);
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'warning' | 'info' = 'info') => {
+    setToast({ message, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4500);
+  }, []);
   
   // Search options panel state (persistent across re-renders)
   const [searchOptionsExpanded, setSearchOptionsExpanded] = useState(false);
@@ -387,12 +382,6 @@ const MainApp = () => {
         return;
       }
 
-      console.log('Attempting to unblacklist entity:', {
-        entity_id: blacklistedEntity.entity_id,
-        search_id: blacklistedEntity.search_context.search_id,
-        entity_name: blacklistedEntity.entity_name
-      });
-
       const response = await fetch(`${API_BASE_URL}/api/v1/search/entities/star/${blacklistedEntity.entity_id}/search/${blacklistedEntity.search_context.search_id}`, {
         method: 'DELETE',
         headers: {
@@ -402,24 +391,18 @@ const MainApp = () => {
       });
       
       if (response.ok) {
-        const result = await response.json();
-        console.log('Unblacklist API response:', result);
-        
-        // Remove from blacklisted entities list
+        await response.json();
         setBlacklistedEntities(prev => prev.filter(entity => entity.id !== blacklistedEntity.id));
-        console.log(`✅ Successfully unblacklisted entity: ${blacklistedEntity.entity_name}`);
-        
-        // Close confirmation modal
         setConfirmUnblacklist(null);
-        alert(`✅ Successfully removed "${blacklistedEntity.entity_name}" from blacklist`);
+        showToast(`Removed "${blacklistedEntity.entity_name}" from blacklist.`, 'success');
       } else {
         const errorText = await response.text();
         console.error('Failed to unblacklist entity:', response.status, errorText);
-        alert(`Failed to remove from blacklist: ${response.status} ${errorText}`);
+        showToast(`Failed to remove from blacklist (${response.status}).`, 'error');
       }
     } catch (error) {
-      console.error('❌ Error unblacklisting entity:', error);
-      alert(`Error removing from blacklist: ${error.message}`);
+      console.error('Error unblacklisting entity:', error);
+      showToast(`Error removing from blacklist: ${error.message}`, 'error');
     }
   };
 
@@ -476,7 +459,7 @@ const MainApp = () => {
       addToWhitelist(reviewItem.entity, reason || 'Confirmed false positive from review queue');
       // Remove from review queue since it's now whitelisted
       removeFromReviewQueue(reviewItem.id);
-      alert('✅ Entity added to whitelist and removed from review queue');
+      showToast('Entity added to whitelist and removed from review queue.', 'success');
     }
   };
 
@@ -485,7 +468,7 @@ const MainApp = () => {
     const searchId = reviewItem.searchId || currentSearchId;
     
     if (!searchId) {
-      alert('⚠️ Cannot blacklist: No search context available. Please perform a search first.');
+      showToast('No search context available. Please run a screening search first.', 'warning');
       return;
     }
 
@@ -516,15 +499,15 @@ const MainApp = () => {
         setBlacklistedEntityIds(prev => new Set([...prev, entityId]));
         // Remove from review queue since it's now blacklisted
         removeFromReviewQueue(reviewItem.id);
-        alert('✅ Entity added to blacklist and removed from review queue');
+        showToast('Entity added to blacklist and removed from review queue.', 'success');
       } else {
         const errorText = await response.text();
-        console.error('❌ Failed to blacklist entity:', response.status, errorText);
-        alert(`Failed to add to blacklist: ${response.status} ${errorText}`);
+        console.error('Failed to blacklist entity:', response.status, errorText);
+        showToast(`Failed to add to blacklist (${response.status}).`, 'error');
       }
     } catch (error) {
-      console.error('❌ Error blacklisting entity:', error);
-      alert(`Error adding to blacklist: ${error.message}`);
+      console.error('Error blacklisting entity:', error);
+      showToast(`Error adding to blacklist: ${error.message}`, 'error');
     }
   };
 
@@ -733,7 +716,7 @@ const MainApp = () => {
       URL.revokeObjectURL(url);
     } catch (error: any) {
       console.error('Failed to download LBC/FT attestation:', error);
-      alert(`Impossible de générer l'attestation PDF : ${error.message || 'Erreur inconnue'}`);
+      showToast(`Impossible de générer l'attestation PDF : ${error.message || 'Erreur inconnue'}`, 'error');
     }
   };
 
@@ -933,7 +916,7 @@ const MainApp = () => {
       
       return `
         <div class="entity-card">
-          <h3 style="color: #dc2626; margin-bottom: 10px;">🛡️ ${entity.entity_name}</h3>
+          <h3 style="color: #dc2626; margin-bottom: 10px;">${entity.entity_name}</h3>
           <div class="entity-details">
             <p><strong>Type:</strong> ${entityData.schema || 'Entity'}</p>
             <p><strong>Search Query:</strong> ${entity.search_context?.query || 'N/A'}</p>
@@ -1006,12 +989,12 @@ const MainApp = () => {
       </head>
       <body>
         <div class="header">
-          <h1>🛡️ Blacklisted Entities Report</h1>
+          <h1>Blacklisted Entities Report</h1>
           <p>Comprehensive Security Report</p>
         </div>
         
         <div class="print-instructions no-print">
-          <h3>📄 Print to PDF Instructions:</h3>
+          <h3>Print to PDF Instructions:</h3>
           <ol>
             <li>Press <strong>Ctrl+P</strong> (or Cmd+P on Mac)</li>
             <li>Select <strong>"Save as PDF"</strong> as destination</li>
@@ -1032,7 +1015,7 @@ const MainApp = () => {
         
         <div style="margin-top: 40px; text-align: center; color: #666; font-size: 12px;">
           <p>This report contains sensitive security information. Handle according to your organization's data protection policies.</p>
-          <p>Generated by SanctionsGuard Pro - ${currentDate}</p>
+          <p>Generated by AtlasWatch - ${currentDate}</p>
         </div>
       </body>
       </html>
@@ -1150,58 +1133,6 @@ const MainApp = () => {
       setEditingBlacklistedNote(null);
     }
   };
-
-  // Generate debug OpenSanctions URL based on current filters
-  const generateDebugUrl = useCallback((query, filters) => {
-    if (!query?.trim()) return '';
-    
-    // Build enhanced query like the backend does
-    const search_terms = [query];
-    if (filters.first_name) search_terms.push(filters.first_name);
-    if (filters.last_name) search_terms.push(filters.last_name);
-    if (filters.place_of_birth) search_terms.push(filters.place_of_birth);
-    if (filters.passport_number) search_terms.push(filters.passport_number);
-    if (filters.id_number) search_terms.push(filters.id_number);
-    if (filters.role) search_terms.push(filters.role);
-    
-    const enhanced_query = search_terms.join(' ').trim();
-    
-    const openSanctionsParams = new URLSearchParams();
-    openSanctionsParams.append('q', enhanced_query);
-    
-    // Add filters that would be sent to OpenSanctions
-    if (filters.schema && filters.schema !== '') {
-      openSanctionsParams.append('schema', filters.schema);
-    }
-    if (filters.countries && filters.countries.length > 0) {
-      filters.countries.forEach(country => openSanctionsParams.append('countries', country));
-    }
-    if (filters.topics && filters.topics.length > 0) {
-      filters.topics.forEach(topic => openSanctionsParams.append('topics', topic));
-    }
-    if (filters.datasets && filters.datasets.length > 0) {
-      filters.datasets.forEach(dataset => openSanctionsParams.append('datasets', dataset));
-    }
-    
-    openSanctionsParams.append('limit', filters.limit.toString());
-    
-    // Add OpenSanctions-specific flags (backend defaults these to true)
-    openSanctionsParams.append('fuzzy', 'true');
-    openSanctionsParams.append('simple', 'true');
-    
-    // Add threshold if different from default
-    if (filters.threshold && filters.threshold !== 75) {
-      openSanctionsParams.append('threshold', filters.threshold.toString());
-    }
-    
-    return `http://localhost:9000/search/default?${openSanctionsParams.toString()}`;
-  }, []);
-
-  // Update debug URL whenever search query or filters change
-  useEffect(() => {
-    const debugUrl = generateDebugUrl(searchQuery, searchFilters);
-    setDebugOpenSanctionsUrl(debugUrl);
-  }, [searchQuery, searchFilters, generateDebugUrl]);
 
   const performSearch = useCallback(async (query) => {
     if (!query.trim()) {
@@ -1441,6 +1372,13 @@ const MainApp = () => {
       'tafra_peps': 'Morocco PEP Database (TAFRA)',
       'custom_watchlist': 'Custom Watchlist',
       'internal_database': 'Internal Risk Database',
+      'public_lists_local': 'Official Sanctions & PEP Lists',
+      'ai_search_agent': 'AI Screening Agent',
+      'opensanctions_pure': 'International Sanctions Feed',
+      'opensanctions_api': 'International Sanctions Feed',
+      'opensanctions_enhanced': 'International Sanctions Feed',
+      'opensanctions': 'International Sanctions Feed',
+      'moroccan': 'Moroccan Registry',
       
       // Default fallback
       'default': 'Combined Datasets'
@@ -1451,7 +1389,25 @@ const MainApp = () => {
     return datasetNames[dataset?.toLowerCase()] || 
            datasetNames[cleanName] || 
            dataset?.replace(/[_-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) ||
-           'Unknown Dataset';
+           'Sanctions Database';
+  };
+
+  // Determine whether a search source is live/official vs fallback
+  const isLiveDataSource = (source?: string) => {
+    if (!source) return true;
+    const s = source.toLowerCase();
+    return s !== 'mock' && s !== 'error' && !s.includes('fallback');
+  };
+
+  const getDataSourceLabel = (source?: string) => {
+    if (!source) return 'Official Sanctions & PEP Lists';
+    const s = source.toLowerCase();
+    if (s === 'public_lists_local') return 'Official Sanctions & PEP Lists';
+    if (s === 'ai_search_agent' || s === 'ai_agent') return 'AI Screening Agent';
+    if (s.includes('opensanctions')) return 'Live Sanctions Feed';
+    if (s === 'moroccan') return 'Moroccan Registry';
+    if (s === 'mock' || s.includes('fallback')) return 'Offline Cache';
+    return getDatasetDisplayName(source);
   };
 
   // Get dataset statistics from blacklisted entities and search results
@@ -1599,7 +1555,7 @@ const MainApp = () => {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between">
           <div className="mb-4 lg:mb-0">
             <h2 className="text-2xl font-bold mb-2 flex items-center gap-3">
-              SanctionsGuard Pro Dashboard
+              AtlasWatch Dashboard
               <div className="flex items-center gap-2">
                 <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
                 <span className="text-sm text-blue-200 font-normal">Live</span>
@@ -1791,19 +1747,19 @@ const MainApp = () => {
             </div>
           </div>
           
-          {/* OpenSanctions Status */}
+          {/* Screening Engine Status */}
           <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-5 w-5 text-green-600" />
-                <span className="font-medium text-green-800">OpenSanctions API</span>
+                <span className="font-medium text-green-800">Sanctions &amp; PEP Screening Engine</span>
               </div>
               <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full font-medium">
                 ACTIVE
               </span>
             </div>
             <div className="text-sm text-green-700">
-              Real-time sanctions and PEP data • Last updated: {new Date().toLocaleDateString()}
+              UN, OFAC, DG Trésor, Global &amp; Moroccan PEP lists • Updated {new Date().toLocaleDateString()}
             </div>
           </div>
           
@@ -1815,19 +1771,19 @@ const MainApp = () => {
                 const percentage = analytics.summary.total_searches > 0 
                   ? ((source.count / analytics.summary.total_searches) * 100).toFixed(1)
                   : 0;
+                const live = isLiveDataSource(source.source);
                 
                 return (
                   <div key={source.source} className="group">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
                         <div className={`w-3 h-3 rounded-full ${
-                          source.source?.includes('opensanctions') ? 'bg-green-500' : 'bg-gray-500'
+                          live ? 'bg-green-500' : 'bg-gray-400'
                         }`}></div>
                         <span className={`px-2 py-1 rounded text-xs font-medium ${
-                          source.source?.includes('opensanctions') ? 'bg-green-100 text-green-800' :
-                          'bg-gray-100 text-gray-800'
+                          live ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'
                         }`}>
-                          {getDatasetDisplayName(source.source) || (source.source?.includes('opensanctions') ? 'Live Data' : 'Mock Data')}
+                          {getDataSourceLabel(source.source)}
                         </span>
                         <span className="text-sm font-medium text-gray-900">{source.count} searches</span>
                       </div>
@@ -1836,7 +1792,7 @@ const MainApp = () => {
                     <div className="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
                       <div 
                         className={`h-full rounded-full transition-all duration-700 ease-out ${
-                          source.source?.includes('opensanctions') ? 'bg-gradient-to-r from-green-500 to-green-600' : 'bg-gradient-to-r from-gray-500 to-gray-600'
+                          live ? 'bg-gradient-to-r from-green-500 to-green-600' : 'bg-gradient-to-r from-gray-400 to-gray-500'
                         }`}
                         style={{ 
                           width: `${percentage}%`,
@@ -2095,7 +2051,7 @@ const MainApp = () => {
         <div className="bg-gradient-to-br from-blue-50 to-indigo-50 p-8 rounded-lg border border-blue-200">
           <div className="text-center">
             <Shield className="mx-auto h-16 w-16 text-blue-600 mb-4" />
-            <h3 className="text-2xl font-bold text-gray-900 mb-4">Welcome to SanctionsGuard Pro</h3>
+            <h3 className="text-2xl font-bold text-gray-900 mb-4">Welcome to AtlasWatch</h3>
             <p className="text-gray-600 mb-8 max-w-2xl mx-auto">
               Your comprehensive sanctions and PEP screening platform for ACAPS insurance intermediaries. 
               Start by performing your first search to identify potential risks and ensure compliance.
@@ -2215,7 +2171,7 @@ const MainApp = () => {
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0">
                         <span className="px-2 py-1 bg-red-100 text-red-800 rounded text-xs font-medium border border-red-200">
-                          🛡️ BLACKLISTED
+                          BLACKLISTED
                         </span>
                       </div>
                     </div>
@@ -2280,7 +2236,7 @@ const MainApp = () => {
                         <button
                           onClick={() => {
                             // View entity details
-                            console.log('View entity details:', entity);
+                            // Entity details are displayed inline in the card
                           }}
                           className="px-2 py-1 text-xs text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded"
                         >
@@ -2553,40 +2509,36 @@ const MainApp = () => {
 
   const SearchView = () => (
     <div className="space-y-6">
-      {/* Data Source Info */}
+      {/* Screening Summary Banner */}
       {searchInfo && (
-        <div className={`border rounded-lg p-4 ${
-          searchInfo.source?.includes('opensanctions')
-            ? 'bg-green-50 border-green-200' 
-            : 'bg-yellow-50 border-yellow-200'
+        <div className={`border rounded-lg px-4 py-3 ${
+          isLiveDataSource(searchInfo.source)
+            ? 'bg-emerald-50 border-emerald-200'
+            : 'bg-amber-50 border-amber-200'
         }`}>
-          <div className="flex items-center gap-2">
-            {searchInfo.source?.includes('opensanctions') ? (
-              <CheckCircle className="h-5 w-5 text-green-600" />
-            ) : (
-              <AlertCircle className="h-5 w-5 text-yellow-600" />
-            )}
-            <div>
-              <h3 className={`font-medium ${
-                searchInfo.source?.includes('opensanctions')
-                  ? 'text-green-800' 
-                  : 'text-yellow-800'
-              }`}>
-                {searchInfo.source?.includes('opensanctions')
-                  ? '🎉 Using Real OpenSanctions Data!' 
-                  : '⏳ Using Demo Data'
-                }
-              </h3>
-              <p className={`text-sm ${
-                searchInfo.source?.includes('opensanctions')
-                  ? 'text-green-700' 
-                  : 'text-yellow-700'
-              }`}>
-                {searchInfo.source?.includes('opensanctions')
-                  ? `Found ${searchInfo.total?.value || 0} matches in live sanctions databases${searchInfo.moroccan_matches > 0 ? ` (including ${searchInfo.moroccan_matches} Moroccan entities)` : ''}` 
-                  : 'OpenSanctions is still loading - showing demo results'
-                }
-              </p>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              {isLiveDataSource(searchInfo.source) ? (
+                <CheckCircle className="h-5 w-5 text-emerald-600 flex-shrink-0" />
+              ) : (
+                <AlertCircle className="h-5 w-5 text-amber-600 flex-shrink-0" />
+              )}
+              <div>
+                <h3 className={`text-sm font-semibold ${
+                  isLiveDataSource(searchInfo.source) ? 'text-emerald-900' : 'text-amber-900'
+                }`}>
+                  {isLiveDataSource(searchInfo.source)
+                    ? `Screening Complete — ${getDataSourceLabel(searchInfo.source)}`
+                    : 'Partial Screening — Fallback Cache Active'}
+                </h3>
+                <p className={`text-xs mt-0.5 ${
+                  isLiveDataSource(searchInfo.source) ? 'text-emerald-700' : 'text-amber-700'
+                }`}>
+                  {isLiveDataSource(searchInfo.source)
+                    ? `Found ${searchInfo.total?.value ?? results.length} match${(searchInfo.total?.value ?? results.length) === 1 ? '' : 'es'} across consolidated sanctions & PEP databases${searchInfo.moroccan_matches > 0 ? ` (including ${searchInfo.moroccan_matches} Moroccan entities)` : ''}.`
+                    : 'Primary screening engine is temporarily unavailable; displaying cached results.'}
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -2693,45 +2645,6 @@ const MainApp = () => {
           </p>
         )}
         {!aiSearchMode && <div className="mb-3" />}
-
-        {/* Debug OpenSanctions API URL */}
-        {debugOpenSanctionsUrl && (
-          <div className="mb-4 p-3 bg-gray-50 rounded-lg border border-gray-200">
-            <div className="flex items-center justify-between">
-              <div className="flex-1">
-                <p className="text-xs font-medium text-gray-600 mb-1">Debug: Raw OpenSanctions API URL</p>
-                <div className="flex items-center gap-2 mb-2">
-                  <code className="text-xs text-gray-700 bg-white px-2 py-1 rounded border flex-1 break-all">
-                    {debugOpenSanctionsUrl}
-                  </code>
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(debugOpenSanctionsUrl);
-                      // Show brief feedback
-                      const button = event.target.closest('button');
-                      const originalText = button.innerHTML;
-                      button.innerHTML = '<svg class="h-3 w-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"></path></svg>';
-                      setTimeout(() => button.innerHTML = originalText, 1000);
-                    }}
-                    className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
-                    title="Copy to clipboard"
-                  >
-                    <Copy className="h-3 w-3" />
-                  </button>
-                  <a
-                    href={debugOpenSanctionsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="p-1.5 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded transition-colors"
-                    title="Open in new tab"
-                  >
-                    <Globe className="h-3 w-3" />
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Advanced Search Filters */}
         <div className="mb-6">
@@ -2908,7 +2821,7 @@ const MainApp = () => {
                         </button>
                         {blacklistedEntityIds.has(result.id || `entity-${index}`) && (
                           <span className="px-2 py-1 bg-red-100 text-red-800 rounded text-xs font-medium border border-red-300">
-                            🚫 Blacklisted Entity
+                            Blacklisted Entity
                           </span>
                         )}
                         <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">
@@ -3035,20 +2948,20 @@ const MainApp = () => {
 
                       {/* Key Risk Indicators - Always Visible */}
                       <div className="mb-4 p-3 bg-gradient-to-r from-orange-50 to-red-50 border-l-4 border-orange-400 rounded-lg">
-                        <h5 className="text-sm font-semibold text-orange-800 mb-2">⚠️ Risk Summary</h5>
+                        <h5 className="text-sm font-semibold text-orange-800 mb-2">Risk Summary</h5>
                         <div className="flex flex-wrap gap-2 text-xs">
                           {result.properties?.topics?.includes('sanction') && (
-                            <span className="px-2 py-1 bg-red-100 text-red-800 rounded font-medium">🚫 SANCTIONED</span>
+                            <span className="px-2 py-0.5 bg-red-100 text-red-800 rounded font-semibold tracking-wide">SANCTIONED</span>
                           )}
                           {result.properties?.topics?.includes('pep') && (
-                            <span className="px-2 py-1 bg-yellow-100 text-yellow-800 rounded font-medium">👑 PEP</span>
+                            <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-semibold tracking-wide">PEP</span>
                           )}
                           {result.properties?.topics?.includes('crime') && (
-                            <span className="px-2 py-1 bg-purple-100 text-purple-800 rounded font-medium">🚔 CRIME</span>
+                            <span className="px-2 py-0.5 bg-purple-100 text-purple-800 rounded font-semibold tracking-wide">CRIME</span>
                           )}
                           {result.datasets && result.datasets.length > 5 && (
-                            <span className="px-2 py-1 bg-gray-100 text-gray-700 rounded font-medium">
-                              📁 {result.datasets.length} Sources
+                            <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded font-medium">
+                              {result.datasets.length} Sources
                             </span>
                           )}
                         </div>
@@ -3080,13 +2993,13 @@ const MainApp = () => {
                       {expandedDetails.has(result.id || `entity-${index}`) && (
                         <div className="space-y-4 p-4 bg-gray-50 rounded-lg border">
                           <h5 className="text-sm font-semibold text-gray-800 mb-3 border-b border-gray-200 pb-2">
-                            📊 Detailed Entity Profile
+                            Detailed Entity Profile
                           </h5>
 
                       {/* Current Positions */}
                       {result.properties?.position && result.properties.position.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">🏛️ Current/Former Positions:</span>
+                          <span className="text-gray-600 font-medium text-sm">Current/Former Positions:</span>
                           <div className="mt-1 space-y-1">
                             {result.properties.position.slice(0, 3).map((position, i) => (
                               <div key={i} className="text-sm text-gray-700 bg-green-50 px-3 py-2 rounded border-l-3 border-green-300">
@@ -3105,7 +3018,7 @@ const MainApp = () => {
                       {/* Names and Aliases */}
                       {result.properties?.alias && result.properties.alias.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">👤 Known Aliases:</span>
+                          <span className="text-gray-600 font-medium text-sm">Known Aliases:</span>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {result.properties.alias.slice(0, 5).map((alias, i) => (
                               <span key={i} className="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs">
@@ -3176,7 +3089,7 @@ const MainApp = () => {
                       {/* Notes from OpenSanctions */}
                       {result.properties?.notes && result.properties.notes.length > 0 && (
                         <div className="mb-4 p-3 bg-blue-50 rounded-lg border-l-4 border-blue-500">
-                          <h6 className="font-medium text-blue-900 text-sm mb-2">📋 Official Notes:</h6>
+                          <h6 className="font-medium text-blue-900 text-sm mb-2">Official Notes:</h6>
                           {result.properties.notes.map((note, i) => (
                             <p key={i} className="text-sm text-blue-800 mb-1">{note}</p>
                           ))}
@@ -3186,7 +3099,7 @@ const MainApp = () => {
                       {/* Addresses */}
                       {result.properties?.address && result.properties.address.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">📍 Addresses:</span>
+                          <span className="text-gray-600 font-medium text-sm">Addresses:</span>
                           <div className="mt-1 space-y-1">
                             {result.properties.address.slice(0, 3).map((address, i) => (
                               <div key={i} className="text-sm text-gray-700 bg-gray-50 px-3 py-2 rounded">
@@ -3205,7 +3118,7 @@ const MainApp = () => {
                       {/* Phone Numbers */}
                       {result.properties?.phone && result.properties.phone.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">📞 Phone Numbers:</span>
+                          <span className="text-gray-600 font-medium text-sm">Phone Numbers:</span>
                           <div className="mt-1 flex flex-wrap gap-2">
                             {result.properties.phone.map((phone, i) => (
                               <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-mono">
@@ -3219,7 +3132,7 @@ const MainApp = () => {
                       {/* Email Addresses */}
                       {result.properties?.email && result.properties.email.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">📧 Email Addresses:</span>
+                          <span className="text-gray-600 font-medium text-sm">Email Addresses:</span>
                           <div className="mt-1 flex flex-wrap gap-2">
                             {result.properties.email.map((email, i) => (
                               <span key={i} className="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs font-mono">
@@ -3233,7 +3146,7 @@ const MainApp = () => {
                       {/* Passport Numbers */}
                       {result.properties?.passportNumber && result.properties.passportNumber.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">🛂 Passport Numbers:</span>
+                          <span className="text-gray-600 font-medium text-sm">Passport Numbers:</span>
                           <div className="mt-1 flex flex-wrap gap-2">
                             {result.properties.passportNumber.map((passport, i) => (
                               <span key={i} className="px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs font-mono">
@@ -3261,7 +3174,7 @@ const MainApp = () => {
                       {/* Tax ID Numbers */}
                       {result.properties?.taxNumber && result.properties.taxNumber.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">💰 Tax ID Numbers:</span>
+                          <span className="text-gray-600 font-medium text-sm">Tax ID Numbers:</span>
                           <div className="mt-1 flex flex-wrap gap-2">
                             {result.properties.taxNumber.map((tax, i) => (
                               <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-mono">
@@ -3275,7 +3188,7 @@ const MainApp = () => {
                       {/* Family Relations */}
                       {result.properties?.familyRelation && result.properties.familyRelation.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">👨‍👩‍👧‍👦 Family Relations:</span>
+                          <span className="text-gray-600 font-medium text-sm">Family Relations:</span>
                           <div className="mt-1 space-y-1">
                             {result.properties.familyRelation.slice(0, 5).map((relation, i) => (
                               <div key={i} className="text-sm text-gray-700 bg-pink-50 px-3 py-2 rounded border-l-3 border-pink-300">
@@ -3294,7 +3207,7 @@ const MainApp = () => {
                       {/* Associates/Business Relations */}
                       {result.properties?.associate && result.properties.associate.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">🤝 Known Associates:</span>
+                          <span className="text-gray-600 font-medium text-sm">Known Associates:</span>
                           <div className="mt-1 space-y-1">
                             {result.properties.associate.slice(0, 3).map((associate, i) => (
                               <div key={i} className="text-sm text-gray-700 bg-yellow-50 px-3 py-2 rounded border-l-3 border-yellow-300">
@@ -3313,7 +3226,7 @@ const MainApp = () => {
                       {/* Position/Title */}
                       {result.properties?.position && result.properties.position.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">💼 Positions/Titles:</span>
+                          <span className="text-gray-600 font-medium text-sm">Positions/Titles:</span>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {result.properties.position.map((position, i) => (
                               <span key={i} className="px-2 py-1 bg-orange-100 text-orange-800 rounded text-xs">
@@ -3327,7 +3240,7 @@ const MainApp = () => {
                       {/* Aliases */}
                       {result.properties?.alias && result.properties.alias.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">👤 Also known as:</span>
+                          <span className="text-gray-600 font-medium text-sm">Also known as:</span>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {result.properties.alias.slice(0, 5).map((alias, i) => (
                               <span key={i} className="px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs">
@@ -3346,7 +3259,7 @@ const MainApp = () => {
                       {/* All other names */}
                       {result.properties?.name && result.properties.name.length > 1 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">🔤 All Names:</span>
+                          <span className="text-gray-600 font-medium text-sm">All Names:</span>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {result.properties.name.slice(0, 6).map((name, i) => (
                               <span key={i} className="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
@@ -3365,7 +3278,7 @@ const MainApp = () => {
                       {/* Data Sources Detail */}
                       {result.datasets && result.datasets.length > 0 && (
                         <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">🔍 Data Sources:</span>
+                          <span className="text-gray-600 font-medium text-sm">Data Sources:</span>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {result.datasets.map((dataset, i) => (
                               <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs">
@@ -3394,8 +3307,10 @@ const MainApp = () => {
                           <button
                             onClick={() => {
                               const reason = prompt('Reason for whitelisting (optional):', 'Confirmed false positive');
-                              addToWhitelist(result, reason || 'Confirmed false positive');
-                              alert('✅ Entity added to whitelist - will be hidden from future searches');
+                              if (reason !== null) {
+                                addToWhitelist(result, reason || 'Confirmed false positive');
+                                showToast('Entity added to whitelist and will be excluded from future alerts.', 'success');
+                              }
                             }}
                             className="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 flex items-center gap-2 text-sm"
                             title="Add to whitelist - confirmed false positive"
@@ -3407,7 +3322,7 @@ const MainApp = () => {
                           <button
                             onClick={() => {
                               removeFromWhitelist(result.id || `entity-${index}`);
-                              alert('✅ Entity removed from whitelist');
+                              showToast('Entity removed from whitelist.', 'info');
                             }}
                             className="px-4 py-2 bg-green-100 text-green-800 border border-green-300 rounded-lg hover:bg-green-200 flex items-center gap-2 text-sm"
                             title="Remove from whitelist"
@@ -3423,9 +3338,9 @@ const MainApp = () => {
                             const isAlreadyFlagged = reviewQueue.some(item => item.id === (result.id || `entity-${index}`));
                             if (!isAlreadyFlagged) {
                               flagForReview(result, 'Manually flagged for review');
-                              alert('✅ Entity flagged for manual review');
+                              showToast('Entity flagged for manual review.', 'success');
                             } else {
-                              alert('⚠️ Entity is already flagged for review');
+                              showToast('Entity is already flagged for review.', 'warning');
                             }
                           }}
                           className={`px-4 py-2 rounded-lg flex items-center gap-2 text-sm transition-colors ${
@@ -3578,8 +3493,8 @@ const MainApp = () => {
               className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             >
               <option value="all">All Searches</option>
-              <option value="matches">🔍 Has Matches</option>
-              <option value="clean">✅ Clean</option>
+              <option value="matches">Has Matches</option>
+              <option value="clean">Clean</option>
             </select>
             <button
               onClick={loadSearchHistory}
@@ -3667,12 +3582,12 @@ const MainApp = () => {
                     </div>
                     <div>
                       <span className="text-gray-600 font-medium">Source:</span>
-                      <span className={`ml-2 px-2 py-1 rounded text-xs ${
-                        item.data_source?.includes('opensanctions') 
-                          ? 'bg-green-100 text-green-800' 
-                          : 'bg-gray-100 text-gray-800'
+                      <span className={`ml-2 px-2 py-0.5 rounded text-xs font-medium ${
+                        isLiveDataSource(item.data_source)
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-gray-100 text-gray-700'
                       }`}>
-                        {item.data_source?.includes('opensanctions') ? 'Live Data' : 'Mock Data'}
+                        {getDataSourceLabel(item.data_source)}
                       </span>
                     </div>
                     <div>
@@ -3926,7 +3841,7 @@ const MainApp = () => {
                             {entity.entity_name}
                           </h4>
                           <span className="px-2 py-1 bg-red-100 text-red-800 rounded text-xs font-medium border-2 border-red-300">
-                            🛡️ BLACKLISTED ENTITY
+                            BLACKLISTED ENTITY
                           </span>
                           <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">
                             {entityData.schema || 'Entity'}
@@ -4022,7 +3937,7 @@ const MainApp = () => {
                         {/* Current Positions */}
                         {properties.position && properties.position.length > 0 && (
                           <div className="mb-4">
-                            <span className="text-gray-600 font-medium text-sm">🏛️ Current/Former Positions:</span>
+                            <span className="text-gray-600 font-medium text-sm">Current/Former Positions:</span>
                             <div className="mt-1 space-y-1">
                               {properties.position.slice(0, 3).map((position, i) => (
                                 <div key={i} className="text-sm text-gray-700 bg-green-50 px-3 py-2 rounded border-l-3 border-green-300">
@@ -4041,7 +3956,7 @@ const MainApp = () => {
                         {/* Names and Aliases */}
                         {properties.alias && properties.alias.length > 0 && (
                           <div className="mb-4">
-                            <span className="text-gray-600 font-medium text-sm">👤 Known Aliases:</span>
+                            <span className="text-gray-600 font-medium text-sm">Known Aliases:</span>
                             <div className="mt-1 flex flex-wrap gap-1">
                               {properties.alias.slice(0, 5).map((alias, i) => (
                                 <span key={i} className="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs">
@@ -4112,7 +4027,7 @@ const MainApp = () => {
                         {/* Notes from OpenSanctions */}
                         {properties.notes && properties.notes.length > 0 && (
                           <div className="mb-4 p-3 bg-blue-50 rounded-lg border-l-4 border-blue-500">
-                            <h6 className="font-medium text-blue-900 text-sm mb-2">📋 Official Notes:</h6>
+                            <h6 className="font-medium text-blue-900 text-sm mb-2">Official Notes:</h6>
                             {properties.notes.map((note, i) => (
                               <p key={i} className="text-sm text-blue-800 mb-1">{note}</p>
                             ))}
@@ -4122,7 +4037,7 @@ const MainApp = () => {
                         {/* Addresses */}
                         {properties.address && properties.address.length > 0 && (
                           <div className="mb-4">
-                            <span className="text-gray-600 font-medium text-sm">📍 Addresses:</span>
+                            <span className="text-gray-600 font-medium text-sm">Addresses:</span>
                             <div className="mt-1 space-y-1">
                               {properties.address.slice(0, 3).map((address, i) => (
                                 <div key={i} className="text-sm text-gray-700 bg-gray-50 px-3 py-2 rounded">
@@ -4236,7 +4151,7 @@ const MainApp = () => {
         )}
 
         <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-          <h4 className="font-medium text-red-900 mb-2">🛡️ Enhanced Security Report Features</h4>
+          <h4 className="font-medium text-red-900 mb-2">Enhanced Security Report Features</h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-red-800">
             <div>
               <h5 className="font-medium mb-2">Report Contents:</h5>
@@ -6329,7 +6244,7 @@ const MainApp = () => {
                 <Search className="h-6 w-6 text-white" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-gray-900">SanctionsGuard Pro</h1>
+                <h1 className="text-xl font-bold text-gray-900">AtlasWatch</h1>
                 <p className="text-sm text-gray-600">Professional Sanctions Screening Platform</p>
               </div>
             </div>
@@ -6340,10 +6255,11 @@ const MainApp = () => {
               </div>
               <button
                 onClick={handleLogout}
-                className="text-gray-500 hover:text-gray-700 focus:outline-none p-2 rounded-md hover:bg-gray-100"
-                title="Logout"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
+                title="Sign Out"
               >
-                <UserIcon className="h-5 w-5" />
+                <LogOut className="h-4 w-4" />
+                <span>Sign Out</span>
               </button>
             </div>
           </div>
@@ -6543,6 +6459,34 @@ const MainApp = () => {
                 {confirmDialog.confirmText}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm w-full">
+          <div className={`flex items-start gap-3 px-4 py-3 rounded-lg shadow-lg border text-sm ${
+            toast.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' :
+            toast.type === 'error' ? 'bg-red-50 border-red-200 text-red-900' :
+            toast.type === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-900' :
+            'bg-slate-50 border-slate-200 text-slate-900'
+          }`}>
+            {toast.type === 'success' ? (
+              <CheckCircle className="h-4 w-4 mt-0.5 flex-shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className={`h-4 w-4 mt-0.5 flex-shrink-0 ${
+                toast.type === 'error' ? 'text-red-600' :
+                toast.type === 'warning' ? 'text-amber-600' : 'text-slate-600'
+              }`} />
+            )}
+            <span className="flex-1">{toast.message}</span>
+            <button
+              onClick={() => setToast(null)}
+              className="text-gray-400 hover:text-gray-600 flex-shrink-0"
+              aria-label="Dismiss notification"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
       )}

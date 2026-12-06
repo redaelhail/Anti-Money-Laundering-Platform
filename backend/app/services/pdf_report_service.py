@@ -131,7 +131,7 @@ class PDFReportService:
             content = []
             
             # Title
-            content.append(Paragraph("SanctionsGuard Pro - Search Report", self.title_style))
+            content.append(Paragraph("AtlasWatch - Search Report", self.title_style))
             content.append(Spacer(1, 20))
             
             # Report metadata
@@ -293,7 +293,7 @@ class PDFReportService:
             # Footer
             content.append(Spacer(1, 30))
             content.append(Paragraph("--- End of Report ---", self.normal_style))
-            content.append(Paragraph("This report is generated automatically by SanctionsGuard Pro for compliance purposes.", self.normal_style))
+            content.append(Paragraph("This report is generated automatically by AtlasWatch for compliance purposes.", self.normal_style))
             
             # Build PDF
             doc.build(content)
@@ -364,7 +364,7 @@ class PDFReportService:
             content = []
             
             # Title
-            content.append(Paragraph("SanctionsGuard Pro - Batch Search Report", self.title_style))
+            content.append(Paragraph("AtlasWatch - Batch Search Report", self.title_style))
             content.append(Spacer(1, 20))
             
             # Report metadata
@@ -469,7 +469,7 @@ class PDFReportService:
             # Footer
             content.append(Spacer(1, 30))
             content.append(Paragraph("--- End of Report ---", self.normal_style))
-            content.append(Paragraph("This report is generated automatically by SanctionsGuard Pro for compliance purposes.", self.normal_style))
+            content.append(Paragraph("This report is generated automatically by AtlasWatch for compliance purposes.", self.normal_style))
             
             # Build PDF
             doc.build(content)
@@ -649,7 +649,7 @@ class PDFReportService:
                         "Vérification de Conformité — Loi n° 43-05 (ANRF / ACAPS / BAM)",
                         banner_sub
                     ),
-                    Paragraph("SanctionsGuard Pro", ParagraphStyle("BannerBrand", parent=banner_sub, alignment=TA_RIGHT)),
+                    Paragraph("AtlasWatch", ParagraphStyle("BannerBrand", parent=banner_sub, alignment=TA_RIGHT)),
                 ]],
                 colWidths=[page_width * 0.62, page_width * 0.38],
             )
@@ -853,7 +853,7 @@ class PDFReportService:
 
             # Legal disclaimer
             content.append(Paragraph(
-                "<b>Mention légale :</b> Ce document est généré automatiquement par SanctionsGuard Pro à des fins de traçabilité "
+                "<b>Mention légale :</b> Ce document est généré automatiquement par AtlasWatch à des fins de traçabilité "
                 "et de conservation des preuves de filtrage (Loi n° 43-05 relative à la lutte contre le blanchiment de capitaux). "
                 "Cet outil constitue une aide à la décision ; l'appréciation finale, la levée de doute et la responsabilité "
                 "réglementaire incombent exclusivement à l'entité assujettie et à son Responsable de la Conformité.",

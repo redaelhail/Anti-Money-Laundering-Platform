@@ -2,7 +2,7 @@
 AI Search Agent Service powered by NVIDIA NIM (OpenAI-compatible Chat Completions API).
 
 Takes a natural-language / free-text screening query (e.g. a name plus details such as
-birth year, place of birth, nationality, role, or organization), invokes the SanctionsGuard
+birth year, place of birth, nationality, role, or organization), invokes the AtlasWatch
 search tool with clean extracted queries, inspects the returned candidates, and returns
 the best-matching entities with structured confidence scores and explanations.
 """
@@ -25,7 +25,7 @@ SearchToolCallable = Callable[
     Awaitable[List[Dict[str, Any]]],
 ]
 
-SYSTEM_PROMPT = """You are an expert Sanctions & PEP Compliance Screening AI Agent for SanctionsGuard Pro.
+SYSTEM_PROMPT = """You are an expert Sanctions & PEP Compliance Screening AI Agent for AtlasWatch.
 
 Your job:
 1. Parse the user's free-text screening query to extract the target entity name and any identifying details (birth year/date, place of birth, nationality/country, role/position, organization, ID/passport).
@@ -70,7 +70,7 @@ SEARCH_TOOL_SCHEMA = [
         "function": {
             "name": "search_entities",
             "description": (
-                "Search the SanctionsGuard Pro sanctions and PEP database by entity name. "
+                "Search the AtlasWatch sanctions and PEP database by entity name. "
                 "Pass a clean name (without extra details like birth year or city) for best recall."
             ),
             "parameters": {
@@ -181,7 +181,7 @@ def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
 
 
 class AISearchAgentService:
-    """Orchestrates NVIDIA NIM tool-calling loops over SanctionsGuard entity search."""
+    """Orchestrates NVIDIA NIM tool-calling loops over AtlasWatch entity search."""
 
     def __init__(self) -> None:
         self.base_url = settings.NVIDIA_BASE_URL.rstrip("/")
