@@ -60,7 +60,9 @@ custom-datasets/*
 !custom-datasets/moroccan-entities.jsonl
 !custom-datasets/un-consolidated-sanctions.jsonl
 !custom-datasets/ofac-sdn-sanctions.jsonl
+!custom-datasets/fr-dg-tresor-sanctions.jsonl
 !custom-datasets/peps-ma-wikidata.jsonl
+!custom-datasets/peps-world-leaders-wikidata.jsonl
 TafraData/
 
 # Documentation (auto-generated)
