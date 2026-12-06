@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
-import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Briefcase, Sparkles, LogOut } from 'lucide-react';
+import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Briefcase, Sparkles, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import AtlasSonarLogo from './components/AtlasSonarLogo';
 import EntityManagement from './components/EntityManagement';
 import BatchUpload from './components/BatchUpload';
 import Documentation from './components/Documentation';
@@ -8,6 +9,7 @@ import WatchlistManager from './components/WatchlistManager';
 import MonitoredEntities from './components/MonitoredEntities';
 import AlertsDashboard from './components/AlertsDashboard';
 import ControlMissions from './components/ControlMissions';
+import AIInvestigatorChat from './components/AIInvestigatorChat';
 
 // Authentication Login Component
 const LoginForm = () => {
@@ -48,11 +50,11 @@ const LoginForm = () => {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-gray-50 to-blue-50 px-4">
       <div className="max-w-md w-full bg-white rounded-xl shadow-lg border border-gray-200 p-8 space-y-6">
         <div className="text-center">
-          <div className="mx-auto h-12 w-12 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm">
-            <Shield className="h-7 w-7 text-white" />
+          <div className="mx-auto flex items-center justify-center">
+            <AtlasSonarLogo size={48} className="shadow-md" />
           </div>
-          <h2 className="mt-4 text-2xl font-bold text-gray-900 tracking-tight">AtlasWatch</h2>
-          <p className="mt-1.5 text-sm text-gray-500">Sanctions, PEP &amp; AML Compliance Platform</p>
+          <h2 className="mt-4 text-xl font-bold text-slate-900 tracking-tight">Atlas Sonar</h2>
+          <p className="mt-1 text-xs text-slate-500">Sanctions, PEP &amp; AML Compliance Platform</p>
         </div>
 
         <form className="space-y-5" onSubmit={handleLogin}>
@@ -109,11 +111,11 @@ const LoginForm = () => {
 };
 
 // Move SearchInput outside the main component to prevent recreation
-const SearchInput = React.memo(({ 
-  inputRef, 
-  placeholder = "Enter name, company, or ID (fuzzy matching enabled)...", 
+const SearchInput = React.memo(({
+  inputRef,
+  placeholder = "Enter name, company, or ID (fuzzy matching enabled)...",
   onSearch,
-  disabled 
+  disabled
 }) => {
   const [localValue, setLocalValue] = useState('');
 
@@ -209,6 +211,11 @@ const MainApp = () => {
   const API_BASE_URL = '';
 
   const [activeTab, setActiveTab] = useState('search');
+  const [investigatorInitialEntity, setInvestigatorInitialEntity] = useState<any | null>(null);
+  const openEntityInInvestigator = useCallback((entity: any) => {
+    setInvestigatorInitialEntity(entity);
+    setActiveTab('investigator');
+  }, []);
   const [searchQuery, setSearchQuery] = useState(''); // Only used for the main search tab
   const [aiSearchMode, setAiSearchMode] = useState(false);
   const aiSearchModeRef = useRef(false);
@@ -235,15 +242,15 @@ const MainApp = () => {
   const [isLoadingBlacklisted, setIsLoadingBlacklisted] = useState(false);
   const [blacklistedEntityIds, setBlacklistedEntityIds] = useState(new Set());
   const [selectedBlacklistedEntities, setSelectedBlacklistedEntities] = useState(new Set()); // Track selected entities for export
-  
+
   // Manual Review Workflow
   const [reviewQueue, setReviewQueue] = useState([]); // Entities flagged for manual review
   const [reviewedEntities, setReviewedEntities] = useState(new Map()); // entityId -> {decision, notes, timestamp}
-  
+
   // Whitelist Management for Confirmed Negatives
   const [whitelist, setWhitelist] = useState([]); // Entities confirmed as false positives
   const [whitelistMap, setWhitelistMap] = useState(new Map()); // entityId -> whitelisted entity for fast lookup
-  
+
   // OpenSanctions search parameters
   const [searchFilters, setSearchFilters] = useState({
     // OpenSanctions API parameters
@@ -251,7 +258,7 @@ const MainApp = () => {
     topics: [],      // Topics (sanction, role.pep, crime, etc.)
     countries: [],   // Country codes for geographic filtering
     datasets: [],    // Specific dataset filters
-    
+
     // Search behavior
     fuzzy: true,     // Enable fuzzy matching
     simple: true,    // Use simple search algorithm
@@ -262,11 +269,31 @@ const MainApp = () => {
   // Continuous Screening State
   const [selectedWatchlist, setSelectedWatchlist] = useState(null);
   const [continuousScreeningView, setContinuousScreeningView] = useState('watchlists'); // watchlists, entities, alerts
-  
+
   // Refs to maintain focus
   const searchInputRef = useRef(null);
   const dashboardInputRef = useRef(null);
-  
+
+  // Collapsible sidebar state (persisted)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('atlas_sonar_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('atlas_sonar_sidebar_collapsed', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   // Toast notification state
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'warning' | 'info' } | null>(null);
   const toastTimerRef = useRef<any>(null);
@@ -275,7 +302,7 @@ const MainApp = () => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), 4500);
   }, []);
-  
+
   // Search options panel state (persistent across re-renders)
   const [searchOptionsExpanded, setSearchOptionsExpanded] = useState(false);
   const [searchSectionsExpanded, setSearchSectionsExpanded] = useState({
@@ -317,9 +344,9 @@ const MainApp = () => {
       console.warn('⚠️ Cannot blacklist entity: currentSearchId is not set');
       return;
     }
-    
+
     const entityId = entity.id || `entity-${index}`;
-    
+
     try {
       const requestData = {
         search_history_id: currentSearchId,
@@ -329,17 +356,17 @@ const MainApp = () => {
         relevance_score: 0,
         user_id: 1
       };
-      
+
       const token = localStorage.getItem('access_token');
       const response = await fetch(`${API_BASE_URL}/api/v1/search/entities/star`, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify(requestData)
       });
-      
+
       if (response.ok) {
         const result = await response.json();
         // Add to blacklisted entity IDs
@@ -355,12 +382,12 @@ const MainApp = () => {
 
   const unblacklistEntity = async (entityId) => {
     if (!currentSearchId) return;
-    
+
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/search/entities/star/${entityId}/search/${currentSearchId}`, {
         method: 'DELETE'
       });
-      
+
       if (response.ok) {
         // Remove from blacklisted entity IDs
         setBlacklistedEntityIds(prev => {
@@ -389,7 +416,7 @@ const MainApp = () => {
           'Content-Type': 'application/json'
         }
       });
-      
+
       if (response.ok) {
         await response.json();
         setBlacklistedEntities(prev => prev.filter(entity => entity.id !== blacklistedEntity.id));
@@ -418,7 +445,7 @@ const MainApp = () => {
       confidence: null,
       searchId: currentSearchId // Include search context for blacklisting
     };
-    
+
     setReviewQueue(prev => {
       // Avoid duplicates
       if (prev.some(item => item.id === entityKey)) {
@@ -440,9 +467,9 @@ const MainApp = () => {
     });
 
     // Update the review queue status
-    setReviewQueue(prev => 
-      prev.map(item => 
-        item.id === entityId 
+    setReviewQueue(prev =>
+      prev.map(item =>
+        item.id === entityId
           ? { ...item, status: decision, reviewNotes: notes, reviewedAt: new Date().toISOString() }
           : item
       )
@@ -466,7 +493,7 @@ const MainApp = () => {
   const addToBlacklistFromReview = async (reviewItem) => {
     // For blacklist, we need a search context. If the review item came from a search, use that
     const searchId = reviewItem.searchId || currentSearchId;
-    
+
     if (!searchId) {
       showToast('No search context available. Please run a screening search first.', 'warning');
       return;
@@ -492,7 +519,7 @@ const MainApp = () => {
         },
         body: JSON.stringify(requestData)
       });
-      
+
       if (response.ok) {
         // Add to blacklisted entity IDs
         const entityId = reviewItem.entity.id || reviewItem.id;
@@ -518,7 +545,7 @@ const MainApp = () => {
       if (result.properties?.topics?.includes('sanction')) {
         flagForReview(result, 'Sanctioned entity detected');
       }
-      
+
       // Flag PEP entities for review
       if (result.properties?.topics?.includes('pep')) {
         flagForReview(result, 'PEP (Politically Exposed Person) detected');
@@ -536,7 +563,7 @@ const MainApp = () => {
       whitelistedAt: new Date().toISOString(),
       whitelistedBy: user?.username || 'Unknown'
     };
-    
+
     setWhitelist(prev => {
       // Avoid duplicates
       if (prev.some(item => item.id === entityKey)) {
@@ -544,7 +571,7 @@ const MainApp = () => {
       }
       return [...prev, whitelistItem];
     });
-    
+
     // Update the fast lookup map
     setWhitelistMap(prev => {
       const newMap = new Map(prev);
@@ -637,10 +664,10 @@ const MainApp = () => {
       });
       if (response.ok) {
         const report = await response.json();
-        
+
         // Create downloadable JSON file
         const dataStr = JSON.stringify(report, null, 2);
-        const dataBlob = new Blob([dataStr], {type: 'application/json'});
+        const dataBlob = new Blob([dataStr], { type: 'application/json' });
         const url = URL.createObjectURL(dataBlob);
         const link = document.createElement('a');
         link.href = url;
@@ -649,7 +676,7 @@ const MainApp = () => {
         link.click();
         document.body.removeChild(link);
         URL.revokeObjectURL(url);
-        
+
         return report;
       }
     } catch (error) {
@@ -752,12 +779,12 @@ const MainApp = () => {
   const exportAllEntitiesClientSidePdf = () => {
     // Use all entities for the export
     const htmlContent = generatePdfHtmlContent(blacklistedEntities);
-    
+
     // Open in new window for printing to PDF
     const printWindow = window.open('', '_blank');
     printWindow.document.write(htmlContent);
     printWindow.document.close();
-    
+
     // Auto-trigger print dialog after a short delay
     setTimeout(() => {
       printWindow.print();
@@ -802,7 +829,7 @@ const MainApp = () => {
         },
         body: JSON.stringify({ entity_ids: selectedIds })
       });
-      
+
       if (response.ok) {
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
@@ -840,7 +867,7 @@ const MainApp = () => {
         },
         body: JSON.stringify({ entity_ids: selectedIds })
       });
-      
+
       if (response.ok) {
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
@@ -863,7 +890,7 @@ const MainApp = () => {
   };
 
   const exportSelectedEntitiesClientSide = (format) => {
-    const selectedEntities = blacklistedEntities.filter(entity => 
+    const selectedEntities = blacklistedEntities.filter(entity =>
       selectedBlacklistedEntities.has(entity.id)
     );
 
@@ -893,12 +920,12 @@ const MainApp = () => {
     } else if (format === 'pdf') {
       // Create a formatted HTML document that can be printed to PDF
       const htmlContent = generatePdfHtmlContent(selectedEntities);
-      
+
       // Open in new window for printing to PDF
       const printWindow = window.open('', '_blank');
       printWindow.document.write(htmlContent);
       printWindow.document.close();
-      
+
       // Auto-trigger print dialog after a short delay
       setTimeout(() => {
         printWindow.print();
@@ -909,11 +936,11 @@ const MainApp = () => {
   const generatePdfHtmlContent = (entities) => {
     const currentDate = new Date().toLocaleDateString();
     const currentTime = new Date().toLocaleTimeString();
-    
+
     const entityRows = entities.map(entity => {
       const entityData = entity.entity_data || {};
       const properties = entityData.properties || {};
-      
+
       return `
         <div class="entity-card">
           <h3 style="color: #dc2626; margin-bottom: 10px;">${entity.entity_name}</h3>
@@ -1015,7 +1042,7 @@ const MainApp = () => {
         
         <div style="margin-top: 40px; text-align: center; color: #666; font-size: 12px;">
           <p>This report contains sensitive security information. Handle according to your organization's data protection policies.</p>
-          <p>Generated by AtlasWatch - ${currentDate}</p>
+          <p>Generated by Atlas Sonar - ${currentDate}</p>
         </div>
       </body>
       </html>
@@ -1046,12 +1073,12 @@ const MainApp = () => {
   };
 
   const performDeleteSearchHistory = async (searchId) => {
-    
+
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/search/history/${searchId}`, {
         method: 'DELETE'
       });
-      
+
       if (response.ok) {
         // Remove from local state
         setSearchHistory(prev => prev.filter(item => item.id !== searchId));
@@ -1067,16 +1094,16 @@ const MainApp = () => {
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/search/history/${searchId}/notes`, {
         method: 'PUT',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${localStorage.getItem('access_token')}`
         },
         body: JSON.stringify({ notes })
       });
-      
+
       if (response.ok) {
         // Update local state
-        setSearchHistory(prev => prev.map(item => 
+        setSearchHistory(prev => prev.map(item =>
           item.id === searchId ? { ...item, notes } : item
         ));
         return true;
@@ -1094,17 +1121,17 @@ const MainApp = () => {
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/search/entities/star/${blacklistedEntityId}/notes`, {
         method: 'PUT',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${localStorage.getItem('access_token')}`
         },
         body: JSON.stringify({ notes })
       });
-      
+
       if (response.ok) {
         const result = await response.json();
         // Update local state
-        setBlacklistedEntities(prev => prev.map(entity => 
+        setBlacklistedEntities(prev => prev.map(entity =>
           entity.id === blacklistedEntityId ? { ...entity, notes } : entity
         ));
         return true;
@@ -1139,13 +1166,13 @@ const MainApp = () => {
       setError('Please enter a search term');
       return;
     }
-    
+
     setSearchQuery(query); // Update the main search query for display purposes
     setIsLoading(true);
     setError('');
     setResults([]);
     setSearchInfo(null);
-    
+
     try {
       const token = localStorage.getItem('access_token');
       const isAiMode = aiSearchModeRef.current;
@@ -1156,42 +1183,42 @@ const MainApp = () => {
 
       const requestBody = isAiMode
         ? {
-            query: query,
-            dataset: searchFilters.dataset || 'default',
-            limit: searchFilters.limit || 10,
-          }
+          query: query,
+          dataset: searchFilters.dataset || 'default',
+          limit: searchFilters.limit || 10,
+        }
         : {
-            query: query,
-            dataset: searchFilters.dataset || 'default',
-            limit: searchFilters.limit,  // Use user-selected limit
-            // Client-side display flags (not sent to OpenSanctions API)
-            fuzzy: true,  // For UI display only
-            simple: true, // For UI display only
-            // Add non-empty filters using correct OpenSanctions API parameters
-            ...(searchFilters.schema && searchFilters.schema !== '' && { schema: searchFilters.schema }),
-            ...(searchFilters.countries && searchFilters.countries.length > 0 && { countries: searchFilters.countries }),
-            ...(searchFilters.topics && searchFilters.topics.length > 0 && { topics: searchFilters.topics }),
-            ...(searchFilters.datasets && searchFilters.datasets.length > 0 && { datasets: searchFilters.datasets }),
-            // Match quality threshold
-            threshold: searchFilters.threshold
-          };
+          query: query,
+          dataset: searchFilters.dataset || 'default',
+          limit: searchFilters.limit,  // Use user-selected limit
+          // Client-side display flags (not sent to OpenSanctions API)
+          fuzzy: true,  // For UI display only
+          simple: true, // For UI display only
+          // Add non-empty filters using correct OpenSanctions API parameters
+          ...(searchFilters.schema && searchFilters.schema !== '' && { schema: searchFilters.schema }),
+          ...(searchFilters.countries && searchFilters.countries.length > 0 && { countries: searchFilters.countries }),
+          ...(searchFilters.topics && searchFilters.topics.length > 0 && { topics: searchFilters.topics }),
+          ...(searchFilters.datasets && searchFilters.datasets.length > 0 && { datasets: searchFilters.datasets }),
+          // Match quality threshold
+          threshold: searchFilters.threshold
+        };
 
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
           'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify(requestBody),
       });
-      
+
       const responseText = await response.text();
-      
+
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${responseText}`);
       }
-      
+
       const data = JSON.parse(responseText);
       if (data.results && Array.isArray(data.results)) {
         setResults(data.results);
@@ -1205,7 +1232,7 @@ const MainApp = () => {
         setSearchInfo(data);
         await loadCurrentSearchId(query);
       }
-      
+
     } catch (error) {
       console.error('❌ Search error:', error);
       setError(`Search failed: ${error.message}`);
@@ -1220,7 +1247,7 @@ const MainApp = () => {
 
 
   const formatDate = (dateString) => {
-    return new Date(dateString).toLocaleDateString() + ' ' + new Date(dateString).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+    return new Date(dateString).toLocaleDateString() + ' ' + new Date(dateString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
   const handleExampleClick = useCallback((example) => {
@@ -1249,11 +1276,11 @@ const MainApp = () => {
 
   const addNote = async (entityId, entityName, noteText, actionTaken = '') => {
     if (!selectedSearch || !noteText.trim()) return;
-    
+
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/search/notes`, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${localStorage.getItem('access_token')}`
         },
@@ -1265,7 +1292,7 @@ const MainApp = () => {
           action_taken: actionTaken
         })
       });
-      
+
       if (response.ok) {
         // Reload search details to get updated notes
         await loadSearchDetails(selectedSearch.id);
@@ -1283,7 +1310,7 @@ const MainApp = () => {
         if (attempt > 0) {
           await new Promise(resolve => setTimeout(resolve, 200)); // Wait 200ms between attempts
         }
-        
+
         const response = await fetch(`${API_BASE_URL}/api/v1/search/history?limit=1`, {
           headers: {
             'Authorization': `Bearer ${localStorage.getItem('access_token')}`
@@ -1308,11 +1335,11 @@ const MainApp = () => {
 
   const addInlineNote = async (entityId, entityName, noteText, actionTaken = '') => {
     if (!currentSearchId || !noteText.trim()) return;
-    
+
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/search/notes`, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${localStorage.getItem('access_token')}`
         },
@@ -1324,7 +1351,7 @@ const MainApp = () => {
           action_taken: actionTaken
         })
       });
-      
+
       if (response.ok) {
         // Clear the form and hide it
         setShowInlineNoteForm(null);
@@ -1350,7 +1377,7 @@ const MainApp = () => {
       // OpenSanctions datasets
       'sanctions': 'International Sanctions',
       'pep': 'Politically Exposed Persons',
-      'crime': 'Criminal Lists', 
+      'crime': 'Criminal Lists',
       'poi': 'Persons of Interest',
       'us_ofac': 'US OFAC Lists',
       'eu_fsf': 'EU Financial Sanctions',
@@ -1366,7 +1393,7 @@ const MainApp = () => {
       'wikidata': 'Wikidata Entities',
       'wd_pep': 'Wikidata PEPs',
       'wd_curated': 'Curated Entities',
-      
+
       // Custom/Regional datasets
       'morocco_entities': 'Morocco High-Risk Entities',
       'tafra_peps': 'Morocco PEP Database (TAFRA)',
@@ -1379,17 +1406,17 @@ const MainApp = () => {
       'opensanctions_enhanced': 'International Sanctions Feed',
       'opensanctions': 'International Sanctions Feed',
       'moroccan': 'Moroccan Registry',
-      
+
       // Default fallback
       'default': 'Combined Datasets'
     };
-    
+
     // Clean and format dataset name
     const cleanName = dataset?.toLowerCase().replace(/[_-]/g, ' ');
-    return datasetNames[dataset?.toLowerCase()] || 
-           datasetNames[cleanName] || 
-           dataset?.replace(/[_-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) ||
-           'Sanctions Database';
+    return datasetNames[dataset?.toLowerCase()] ||
+      datasetNames[cleanName] ||
+      dataset?.replace(/[_-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) ||
+      'Sanctions Database';
   };
 
   // Determine whether a search source is live/official vs fallback
@@ -1413,7 +1440,7 @@ const MainApp = () => {
   // Get dataset statistics from blacklisted entities and search results
   const getDatasetStats = () => {
     const datasetCounts = {};
-    
+
     // Count from blacklisted entities
     blacklistedEntities.forEach(entity => {
       if (entity.entity_data?.datasets) {
@@ -1422,7 +1449,7 @@ const MainApp = () => {
         });
       }
     });
-    
+
     // Count from recent search results
     searchHistory.forEach(search => {
       if (search.results_data) {
@@ -1435,12 +1462,12 @@ const MainApp = () => {
         });
       }
     });
-    
+
     // Convert to array and sort by count
     return Object.entries(datasetCounts)
-      .map(([dataset, count]) => ({ 
-        dataset, 
-        count, 
+      .map(([dataset, count]) => ({
+        dataset,
+        count,
         displayName: getDatasetDisplayName(dataset),
         category: getDatasetCategory(dataset)
       }))
@@ -1452,26 +1479,26 @@ const MainApp = () => {
     const categories = {
       'sanctions': 'sanctions',
       'us_ofac': 'sanctions',
-      'eu_fsf': 'sanctions', 
+      'eu_fsf': 'sanctions',
       'un_sc': 'sanctions',
       'gb_hmt': 'sanctions',
       'ca_dfatd': 'sanctions',
       'au_dfat': 'sanctions',
-      
+
       'pep': 'pep',
       'everypolitician': 'pep',
       'wd_pep': 'pep',
       'tafra_peps': 'pep',
-      
+
       'crime': 'enforcement',
       'poi': 'enforcement',
       'interpol': 'enforcement',
-      
+
       'morocco_entities': 'regional',
       'custom_watchlist': 'custom',
       'internal_database': 'custom'
     };
-    
+
     return categories[dataset?.toLowerCase()] || 'other';
   };
 
@@ -1487,33 +1514,30 @@ const MainApp = () => {
         <nav className="flex space-x-8">
           <button
             onClick={() => setContinuousScreeningView('watchlists')}
-            className={`py-4 px-1 border-b-2 font-medium text-sm ${
-              continuousScreeningView === 'watchlists'
+            className={`py-4 px-1 border-b-2 font-medium text-sm ${continuousScreeningView === 'watchlists'
                 ? 'border-blue-500 text-blue-600'
                 : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-            }`}
+              }`}
           >
             Watchlists
           </button>
           {selectedWatchlist && (
             <button
               onClick={() => setContinuousScreeningView('entities')}
-              className={`py-4 px-1 border-b-2 font-medium text-sm ${
-                continuousScreeningView === 'entities'
+              className={`py-4 px-1 border-b-2 font-medium text-sm ${continuousScreeningView === 'entities'
                   ? 'border-blue-500 text-blue-600'
                   : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
+                }`}
             >
               Monitored Entities
             </button>
           )}
           <button
             onClick={() => setContinuousScreeningView('alerts')}
-            className={`py-4 px-1 border-b-2 font-medium text-sm ${
-              continuousScreeningView === 'alerts'
+            className={`py-4 px-1 border-b-2 font-medium text-sm ${continuousScreeningView === 'alerts'
                 ? 'border-blue-500 text-blue-600'
                 : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-            }`}
+              }`}
           >
             Alerts
           </button>
@@ -1524,23 +1548,23 @@ const MainApp = () => {
     return (
       <div className="min-h-screen bg-gray-50">
         {renderSubNavigation()}
-        
+
         {continuousScreeningView === 'watchlists' && (
-          <WatchlistManager 
+          <WatchlistManager
             onSelectWatchlist={handleSelectWatchlist}
             selectedWatchlistId={selectedWatchlist?.id}
           />
         )}
-        
+
         {continuousScreeningView === 'entities' && selectedWatchlist && (
-          <MonitoredEntities 
+          <MonitoredEntities
             watchlistId={selectedWatchlist.id}
             watchlistName={selectedWatchlist.name}
           />
         )}
-        
+
         {continuousScreeningView === 'alerts' && (
-          <AlertsDashboard 
+          <AlertsDashboard
             watchlistId={selectedWatchlist?.id}
           />
         )}
@@ -1555,7 +1579,7 @@ const MainApp = () => {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between">
           <div className="mb-4 lg:mb-0">
             <h2 className="text-2xl font-bold mb-2 flex items-center gap-3">
-              AtlasWatch Dashboard
+              Atlas Sonar Dashboard
               <div className="flex items-center gap-2">
                 <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
                 <span className="text-sm text-blue-200 font-normal">Live</span>
@@ -1563,9 +1587,16 @@ const MainApp = () => {
             </h2>
             <p className="text-blue-100">Sanctions & PEP screening platform for ACAPS insurance intermediaries</p>
           </div>
-          
+
           {/* Quick Actions */}
           <div className="flex flex-wrap gap-3">
+            <button
+              onClick={() => setActiveTab('investigator')}
+              className="px-4 py-2 bg-indigo-500 hover:bg-indigo-400 text-white rounded-lg transition-all duration-200 flex items-center gap-2 text-sm font-semibold shadow-sm border border-indigo-300 border-opacity-50"
+            >
+              <Sparkles className="h-4 w-4" />
+              AI Investigator
+            </button>
             <button
               onClick={() => setActiveTab('search')}
               className="px-4 py-2 bg-white bg-opacity-20 hover:bg-opacity-30 text-white rounded-lg transition-all duration-200 flex items-center gap-2 text-sm font-medium border border-white border-opacity-30"
@@ -1589,7 +1620,7 @@ const MainApp = () => {
             </button>
           </div>
         </div>
-        
+
         {/* Quick Stats Bar */}
         <div className="mt-6 pt-4 border-t border-blue-400 border-opacity-30">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1610,7 +1641,7 @@ const MainApp = () => {
                 <TrendingUp className="h-4 w-4 text-blue-200" />
                 <span className="text-blue-100 text-sm">
                   <strong className="text-white">
-                    {searchHistory.filter(s => 
+                    {searchHistory.filter(s =>
                       new Date(s.created_at).toDateString() === new Date().toDateString()
                     ).length}
                   </strong> today
@@ -1641,8 +1672,8 @@ const MainApp = () => {
             </div>
           </div>
         </button>
-        
-        
+
+
         <button
           onClick={() => setActiveTab('blacklist')}
           className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 hover:shadow-md hover:border-red-300 transition-all duration-200 text-left group"
@@ -1705,7 +1736,7 @@ const MainApp = () => {
                   <div className="text-sm text-green-600 font-medium">Clean Searches</div>
                 </div>
               </div>
-              
+
               {/* Search Types Distribution */}
               <div className="mt-6 pt-4 border-t border-gray-100">
                 <h4 className="text-sm font-semibold text-gray-700 mb-3">Search Types</h4>
@@ -1746,7 +1777,7 @@ const MainApp = () => {
               <span className="text-xs text-green-600 font-medium">Live</span>
             </div>
           </div>
-          
+
           {/* Screening Engine Status */}
           <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
             <div className="flex items-center justify-between mb-2">
@@ -1762,27 +1793,25 @@ const MainApp = () => {
               UN, OFAC, DG Trésor, Global &amp; Moroccan PEP lists • Updated {new Date().toLocaleDateString()}
             </div>
           </div>
-          
+
           {/* Data Source Usage */}
           {analytics?.data_sources?.length > 0 ? (
             <div className="space-y-4">
               <h4 className="text-sm font-semibold text-gray-700 mb-3">Search Distribution</h4>
               {analytics.data_sources.map((source, index) => {
-                const percentage = analytics.summary.total_searches > 0 
+                const percentage = analytics.summary.total_searches > 0
                   ? ((source.count / analytics.summary.total_searches) * 100).toFixed(1)
                   : 0;
                 const live = isLiveDataSource(source.source);
-                
+
                 return (
                   <div key={source.source} className="group">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
-                        <div className={`w-3 h-3 rounded-full ${
-                          live ? 'bg-green-500' : 'bg-gray-400'
-                        }`}></div>
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${
-                          live ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'
-                        }`}>
+                        <div className={`w-3 h-3 rounded-full ${live ? 'bg-green-500' : 'bg-gray-400'
+                          }`}></div>
+                        <span className={`px-2 py-1 rounded text-xs font-medium ${live ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'
+                          }`}>
                           {getDataSourceLabel(source.source)}
                         </span>
                         <span className="text-sm font-medium text-gray-900">{source.count} searches</span>
@@ -1790,11 +1819,10 @@ const MainApp = () => {
                       <span className="text-sm font-semibold text-gray-700">{percentage}%</span>
                     </div>
                     <div className="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all duration-700 ease-out ${
-                          live ? 'bg-gradient-to-r from-green-500 to-green-600' : 'bg-gradient-to-r from-gray-400 to-gray-500'
-                        }`}
-                        style={{ 
+                      <div
+                        className={`h-full rounded-full transition-all duration-700 ease-out ${live ? 'bg-gradient-to-r from-green-500 to-green-600' : 'bg-gradient-to-r from-gray-400 to-gray-500'
+                          }`}
+                        style={{
                           width: `${percentage}%`,
                           animationDelay: `${index * 300}ms`
                         }}
@@ -1811,7 +1839,7 @@ const MainApp = () => {
               <p className="text-xs text-gray-400">Data will appear after performing searches</p>
             </div>
           )}
-          
+
           {/* Quick Stats */}
           <div className="mt-6 pt-4 border-t border-gray-100">
             <div className="grid grid-cols-3 gap-3 text-center">
@@ -1876,7 +1904,7 @@ const MainApp = () => {
                 <span className="text-xs text-green-600 font-medium">Live</span>
               </div>
             </div>
-            
+
             <div className="grid grid-cols-2 gap-4 mb-6">
               <div className="text-center p-4 bg-green-50 rounded-lg border border-green-200">
                 <div className="text-2xl font-bold text-green-700">
@@ -1889,8 +1917,8 @@ const MainApp = () => {
               </div>
               <div className="text-center p-4 bg-blue-50 rounded-lg border border-blue-200">
                 <div className="text-2xl font-bold text-blue-700">
-                  {searchHistory.length > 0 ? 
-                    (searchHistory.reduce((sum, s) => sum + (s.results_count || 0), 0) / searchHistory.length).toFixed(1) 
+                  {searchHistory.length > 0 ?
+                    (searchHistory.reduce((sum, s) => sum + (s.results_count || 0), 0) / searchHistory.length).toFixed(1)
                     : '0'
                   }
                 </div>
@@ -1898,7 +1926,7 @@ const MainApp = () => {
                 <div className="text-xs text-blue-500 mt-1">per search</div>
               </div>
             </div>
-            
+
             {/* Response Time Indicator */}
             <div className="space-y-3">
               <div className="flex justify-between items-center">
@@ -1908,7 +1936,7 @@ const MainApp = () => {
               <div className="w-full bg-gray-200 rounded-full h-2">
                 <div className="bg-gradient-to-r from-green-500 to-green-600 h-2 rounded-full w-5/6"></div>
               </div>
-              
+
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-gray-700">Data Accuracy</span>
                 <span className="text-sm text-green-600 font-semibold">99.8%</span>
@@ -1918,57 +1946,57 @@ const MainApp = () => {
               </div>
             </div>
           </div>
-          
+
           {/* Search Trends */}
           <div className="bg-white p-6 rounded-lg shadow-sm border">
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <BarChart3 className="h-5 w-5 text-purple-600" />
               Search Trends
             </h3>
-            
+
             {/* Daily Activity */}
             <div className="mb-6">
               <div className="flex justify-between items-center mb-2">
                 <span className="text-sm font-medium text-gray-700">Today's Activity</span>
                 <span className="text-sm text-purple-600 font-semibold">
-                  {searchHistory.filter(s => 
+                  {searchHistory.filter(s =>
                     new Date(s.created_at).toDateString() === new Date().toDateString()
                   ).length} searches
                 </span>
               </div>
               <div className="w-full bg-gray-200 rounded-full h-3">
-                <div className="bg-gradient-to-r from-purple-500 to-purple-600 h-3 rounded-full" 
-                     style={{ width: `${Math.min(100, (searchHistory.filter(s => 
-                       new Date(s.created_at).toDateString() === new Date().toDateString()
-                     ).length / Math.max(searchHistory.length, 1)) * 100 * 5)}%` }}></div>
+                <div className="bg-gradient-to-r from-purple-500 to-purple-600 h-3 rounded-full"
+                  style={{
+                    width: `${Math.min(100, (searchHistory.filter(s =>
+                      new Date(s.created_at).toDateString() === new Date().toDateString()
+                    ).length / Math.max(searchHistory.length, 1)) * 100 * 5)}%`
+                  }}></div>
               </div>
             </div>
-            
+
             {/* Recent Search Types */}
             <div className="space-y-3">
               <h4 className="text-sm font-semibold text-gray-700">Recent Search Types</h4>
               {['entity', 'batch', 'advanced'].map(type => {
                 const typeCount = searchHistory.slice(0, 10).filter(s => s.search_type === type).length;
-                const percentage = searchHistory.slice(0, 10).length > 0 ? 
+                const percentage = searchHistory.slice(0, 10).length > 0 ?
                   (typeCount / Math.min(searchHistory.length, 10)) * 100 : 0;
-                
+
                 return (
                   <div key={type} className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className={`w-3 h-3 rounded-full ${
-                        type === 'entity' ? 'bg-blue-500' :
-                        type === 'batch' ? 'bg-purple-500' :
-                        'bg-green-500'
-                      }`}></div>
+                      <div className={`w-3 h-3 rounded-full ${type === 'entity' ? 'bg-blue-500' :
+                          type === 'batch' ? 'bg-purple-500' :
+                            'bg-green-500'
+                        }`}></div>
                       <span className="text-sm text-gray-700 capitalize">{type}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <div className="w-16 bg-gray-200 rounded-full h-2">
-                        <div className={`h-2 rounded-full ${
-                          type === 'entity' ? 'bg-blue-500' :
-                          type === 'batch' ? 'bg-purple-500' :
-                          'bg-green-500'
-                        }`} style={{ width: `${percentage}%` }}></div>
+                        <div className={`h-2 rounded-full ${type === 'entity' ? 'bg-blue-500' :
+                            type === 'batch' ? 'bg-purple-500' :
+                              'bg-green-500'
+                          }`} style={{ width: `${percentage}%` }}></div>
                       </div>
                       <span className="text-xs text-gray-600 w-8">{typeCount}</span>
                     </div>
@@ -1997,7 +2025,7 @@ const MainApp = () => {
               Last checked: {new Date().toLocaleTimeString()}
             </div>
           </div>
-          
+
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             {/* API Status */}
             <div className="bg-white p-4 rounded-lg border border-green-200">
@@ -2008,7 +2036,7 @@ const MainApp = () => {
               <div className="text-lg font-bold text-green-600">Online</div>
               <div className="text-xs text-gray-500">99.9% uptime</div>
             </div>
-            
+
             {/* Data Freshness */}
             <div className="bg-white p-4 rounded-lg border border-blue-200">
               <div className="flex items-center justify-between mb-2">
@@ -2020,7 +2048,7 @@ const MainApp = () => {
               </div>
               <div className="text-xs text-gray-500">Last sync</div>
             </div>
-            
+
             {/* Cache Status */}
             <div className="bg-white p-4 rounded-lg border border-purple-200">
               <div className="flex items-center justify-between mb-2">
@@ -2030,7 +2058,7 @@ const MainApp = () => {
               <div className="text-lg font-bold text-purple-600">87%</div>
               <div className="text-xs text-gray-500">Efficiency</div>
             </div>
-            
+
             {/* Database Status */}
             <div className="bg-white p-4 rounded-lg border border-orange-200">
               <div className="flex items-center justify-between mb-2">
@@ -2051,12 +2079,12 @@ const MainApp = () => {
         <div className="bg-gradient-to-br from-blue-50 to-indigo-50 p-8 rounded-lg border border-blue-200">
           <div className="text-center">
             <Shield className="mx-auto h-16 w-16 text-blue-600 mb-4" />
-            <h3 className="text-2xl font-bold text-gray-900 mb-4">Welcome to AtlasWatch</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-3">Welcome to Atlas Sonar</h3>
             <p className="text-gray-600 mb-8 max-w-2xl mx-auto">
-              Your comprehensive sanctions and PEP screening platform for ACAPS insurance intermediaries. 
+              Your comprehensive sanctions and PEP screening platform for ACAPS insurance intermediaries.
               Start by performing your first search to identify potential risks and ensure compliance.
             </p>
-            
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
               <div className="text-center">
                 <div className="bg-white p-4 rounded-full w-16 h-16 mx-auto mb-3 flex items-center justify-center shadow-sm">
@@ -2067,7 +2095,7 @@ const MainApp = () => {
                   Search for individuals and entities against sanctions lists and PEP databases
                 </p>
               </div>
-              
+
               <div className="text-center">
                 <div className="bg-white p-4 rounded-full w-16 h-16 mx-auto mb-3 flex items-center justify-center shadow-sm">
                   <Shield className="h-8 w-8 text-red-600" />
@@ -2077,7 +2105,7 @@ const MainApp = () => {
                   Automatically assess and categorize risk levels for screening results
                 </p>
               </div>
-              
+
               <div className="text-center">
                 <div className="bg-white p-4 rounded-full w-16 h-16 mx-auto mb-3 flex items-center justify-center shadow-sm">
                   <FileText className="h-8 w-8 text-green-600" />
@@ -2096,7 +2124,7 @@ const MainApp = () => {
       <div className="bg-white p-6 rounded-lg shadow-sm border">
         <h3 className="text-lg font-semibold mb-4">Quick Sanctions Screening</h3>
         <div className="flex gap-4">
-          <SearchInput 
+          <SearchInput
             inputRef={dashboardInputRef}
             onSearch={performSearch}
             disabled={isLoading}
@@ -2144,20 +2172,20 @@ const MainApp = () => {
             </div>
           </div>
         </div>
-        
+
         {blacklistedEntities.length > 0 ? (
           <div className="p-6">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {blacklistedEntities.slice(0, 4).map((entity) => {
                 const entityData = entity.entity_data || {};
                 const properties = entityData.properties || {};
-                
+
                 return (
                   <div key={entity.id} className="border-2 border-red-200 bg-red-50 rounded-lg p-4 hover:shadow-md transition-all duration-200 hover:border-red-300">
                     <div className="flex items-start justify-between mb-3">
                       <div className="flex items-center gap-3">
-                        {entityData.schema === 'Person' ? 
-                          <User className="h-5 w-5 text-gray-600 flex-shrink-0" /> : 
+                        {entityData.schema === 'Person' ?
+                          <User className="h-5 w-5 text-gray-600 flex-shrink-0" /> :
                           <Building className="h-5 w-5 text-gray-600 flex-shrink-0" />
                         }
                         <div className="min-w-0 flex-1">
@@ -2175,7 +2203,7 @@ const MainApp = () => {
                         </span>
                       </div>
                     </div>
-                    
+
                     {/* Entity Quick Info */}
                     <div className="space-y-2 mb-3">
                       {properties.nationality && (
@@ -2226,7 +2254,7 @@ const MainApp = () => {
                         </div>
                       )}
                     </div>
-                    
+
                     {/* Actions */}
                     <div className="flex items-center justify-between pt-3 border-t border-red-200">
                       <div className="text-xs text-gray-600">
@@ -2254,7 +2282,7 @@ const MainApp = () => {
                 );
               })}
             </div>
-            
+
             {blacklistedEntities.length > 4 && (
               <div className="mt-4 pt-4 border-t border-red-200 text-center">
                 <button
@@ -2301,7 +2329,7 @@ const MainApp = () => {
             </div>
           </div>
         </div>
-        
+
         <div className="p-6">
           {getDatasetStats().length > 0 ? (
             <>
@@ -2310,7 +2338,7 @@ const MainApp = () => {
                 {['sanctions', 'pep', 'enforcement', 'regional', 'custom'].map(category => {
                   const categoryDatasets = getDatasetStats().filter(ds => ds.category === category);
                   if (categoryDatasets.length === 0) return null;
-                  
+
                   const categoryNames = {
                     'sanctions': { name: 'Sanctions Lists', icon: '⚡', color: 'red' },
                     'pep': { name: 'PEP Databases', icon: '👤', color: 'blue' },
@@ -2318,15 +2346,15 @@ const MainApp = () => {
                     'regional': { name: 'Regional Lists', icon: '🌍', color: 'green' },
                     'custom': { name: 'Custom Lists', icon: '⚙️', color: 'purple' }
                   };
-                  
+
                   const categoryInfo = categoryNames[category];
                   if (!categoryInfo) return null;
-                  
+
                   const getColorClasses = (color) => {
                     const colorMap = {
                       'red': {
                         border: 'border-red-200',
-                        bg: 'bg-red-50', 
+                        bg: 'bg-red-50',
                         text: 'text-red-800',
                         badge: 'bg-red-100 text-red-700',
                         textLight: 'text-red-600',
@@ -2335,7 +2363,7 @@ const MainApp = () => {
                       'blue': {
                         border: 'border-blue-200',
                         bg: 'bg-blue-50',
-                        text: 'text-blue-800', 
+                        text: 'text-blue-800',
                         badge: 'bg-blue-100 text-blue-700',
                         textLight: 'text-blue-600',
                         dot: 'bg-blue-500'
@@ -2344,7 +2372,7 @@ const MainApp = () => {
                         border: 'border-yellow-200',
                         bg: 'bg-yellow-50',
                         text: 'text-yellow-800',
-                        badge: 'bg-yellow-100 text-yellow-700', 
+                        badge: 'bg-yellow-100 text-yellow-700',
                         textLight: 'text-yellow-600',
                         dot: 'bg-yellow-500'
                       },
@@ -2353,7 +2381,7 @@ const MainApp = () => {
                         bg: 'bg-green-50',
                         text: 'text-green-800',
                         badge: 'bg-green-100 text-green-700',
-                        textLight: 'text-green-600', 
+                        textLight: 'text-green-600',
                         dot: 'bg-green-500'
                       },
                       'purple': {
@@ -2367,9 +2395,9 @@ const MainApp = () => {
                     };
                     return colorMap[color] || colorMap.purple;
                   };
-                  
+
                   const colors = getColorClasses(categoryInfo.color);
-                  
+
                   return (
                     <div key={category} className={`border-2 ${colors.border} ${colors.bg} rounded-lg p-4`}>
                       <div className="flex items-center gap-2 mb-3">
@@ -2405,7 +2433,7 @@ const MainApp = () => {
                   );
                 })}
               </div>
-              
+
               {/* Top Datasets Chart */}
               <div className="bg-gray-50 rounded-lg p-4">
                 <h4 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
@@ -2416,7 +2444,7 @@ const MainApp = () => {
                   {getDatasetStats().slice(0, 6).map((ds, index) => {
                     const maxCount = Math.max(...getDatasetStats().map(d => d.count));
                     const percentage = maxCount > 0 ? (ds.count / maxCount) * 100 : 0;
-                    
+
                     return (
                       <div key={ds.dataset} className="group">
                         <div className="flex items-center justify-between mb-1">
@@ -2428,9 +2456,9 @@ const MainApp = () => {
                           </span>
                         </div>
                         <div className="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
-                          <div 
+                          <div
                             className="h-full rounded-full transition-all duration-700 ease-out bg-gradient-to-r from-purple-500 to-purple-600"
-                            style={{ 
+                            style={{
                               width: `${percentage}%`,
                               animationDelay: `${index * 100}ms`
                             }}
@@ -2511,11 +2539,10 @@ const MainApp = () => {
     <div className="space-y-6">
       {/* Screening Summary Banner */}
       {searchInfo && (
-        <div className={`border rounded-lg px-4 py-3 ${
-          isLiveDataSource(searchInfo.source)
+        <div className={`border rounded-lg px-4 py-3 ${isLiveDataSource(searchInfo.source)
             ? 'bg-emerald-50 border-emerald-200'
             : 'bg-amber-50 border-amber-200'
-        }`}>
+          }`}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               {isLiveDataSource(searchInfo.source) ? (
@@ -2524,16 +2551,14 @@ const MainApp = () => {
                 <AlertCircle className="h-5 w-5 text-amber-600 flex-shrink-0" />
               )}
               <div>
-                <h3 className={`text-sm font-semibold ${
-                  isLiveDataSource(searchInfo.source) ? 'text-emerald-900' : 'text-amber-900'
-                }`}>
+                <h3 className={`text-sm font-semibold ${isLiveDataSource(searchInfo.source) ? 'text-emerald-900' : 'text-amber-900'
+                  }`}>
                   {isLiveDataSource(searchInfo.source)
                     ? `Screening Complete — ${getDataSourceLabel(searchInfo.source)}`
                     : 'Partial Screening — Fallback Cache Active'}
                 </h3>
-                <p className={`text-xs mt-0.5 ${
-                  isLiveDataSource(searchInfo.source) ? 'text-emerald-700' : 'text-amber-700'
-                }`}>
+                <p className={`text-xs mt-0.5 ${isLiveDataSource(searchInfo.source) ? 'text-emerald-700' : 'text-amber-700'
+                  }`}>
                   {isLiveDataSource(searchInfo.source)
                     ? `Found ${searchInfo.total?.value ?? results.length} match${(searchInfo.total?.value ?? results.length) === 1 ? '' : 'es'} across consolidated sanctions & PEP databases${searchInfo.moroccan_matches > 0 ? ` (including ${searchInfo.moroccan_matches} Moroccan entities)` : ''}.`
                     : 'Primary screening engine is temporarily unavailable; displaying cached results.'}
@@ -2555,11 +2580,10 @@ const MainApp = () => {
                 setAiSearchMode(false);
                 aiSearchModeRef.current = false;
               }}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
-                !aiSearchMode
+              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${!aiSearchMode
                   ? 'bg-white text-gray-900 shadow-sm'
                   : 'text-gray-600 hover:text-gray-900'
-              }`}
+                }`}
             >
               <Search className="h-4 w-4" />
               Standard Search
@@ -2570,20 +2594,28 @@ const MainApp = () => {
                 setAiSearchMode(true);
                 aiSearchModeRef.current = true;
               }}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
-                aiSearchMode
+              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${aiSearchMode
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-gray-600 hover:text-indigo-700'
-              }`}
+                }`}
             >
               <Sparkles className="h-4 w-4" />
               AI Agent Search
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('investigator')}
+              className="px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 text-indigo-700 hover:bg-indigo-50"
+              title="Open full multi-turn AI Investigation Chat"
+            >
+              <MessageSquare className="h-4 w-4" />
+              Open AI Chat
+            </button>
           </div>
         </div>
-        
+
         <div className="flex gap-4 mb-3">
-          <SearchInput 
+          <SearchInput
             inputRef={searchInputRef}
             placeholder={
               aiSearchMode
@@ -2593,7 +2625,7 @@ const MainApp = () => {
             onSearch={performSearch}
             disabled={isLoading}
           />
-          
+
           {/* Quick Results Limit Selector */}
           <div className="flex items-center gap-2">
             <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Results:</label>
@@ -2610,15 +2642,14 @@ const MainApp = () => {
               <option value={100}>100</option>
             </select>
           </div>
-          
+
           <button
             onClick={() => performSearch(searchInputRef.current?.value || '')}
             disabled={isLoading}
-            className={`px-8 py-3 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 font-medium whitespace-nowrap ${
-              aiSearchMode
+            className={`px-8 py-3 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 font-medium whitespace-nowrap ${aiSearchMode
                 ? 'bg-indigo-600 hover:bg-indigo-700'
                 : 'bg-blue-600 hover:bg-blue-700'
-            }`}
+              }`}
           >
             {isLoading ? (
               <>
@@ -2768,7 +2799,7 @@ const MainApp = () => {
                   </span>
                 )}
               </h3>
-              
+
               <div className="flex items-center gap-3">
                 {searchInfo?.total?.value && searchInfo.total.value > searchFilters.limit && (
                   <div className="text-sm text-blue-600 bg-blue-50 px-3 py-1 rounded-full">
@@ -2787,15 +2818,15 @@ const MainApp = () => {
                 )}
               </div>
             </div>
-            
+
             <div className="space-y-4">
               {results.map((result, index) => (
                 <div key={result.id || index} className="border border-gray-200 rounded-lg p-5 hover:shadow-md transition-shadow">
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <div className="flex items-center gap-3 mb-4">
-                        {result.schema === 'Person' ? 
-                          <User className="h-6 w-6 text-gray-600" /> : 
+                        {result.schema === 'Person' ?
+                          <User className="h-6 w-6 text-gray-600" /> :
                           <Building className="h-6 w-6 text-gray-600" />
                         }
                         <h4 className="text-lg font-semibold text-gray-900">
@@ -2810,11 +2841,10 @@ const MainApp = () => {
                               blacklistEntity(result, index);
                             }
                           }}
-                          className={`p-2 rounded-full transition-colors ${
-                            blacklistedEntityIds.has(result.id || `entity-${index}`)
+                          className={`p-2 rounded-full transition-colors ${blacklistedEntityIds.has(result.id || `entity-${index}`)
                               ? 'text-red-600 bg-red-100 hover:bg-red-200'
                               : 'text-gray-400 hover:text-red-500 hover:bg-red-50'
-                          }`}
+                            }`}
                           title={blacklistedEntityIds.has(result.id || `entity-${index}`) ? 'Remove from blacklist' : 'Add to blacklist for monitoring'}
                         >
                           <Shield className={`h-5 w-5 ${blacklistedEntityIds.has(result.id || `entity-${index}`) ? 'fill-current' : ''}`} />
@@ -2828,19 +2858,18 @@ const MainApp = () => {
                           {result.schema || 'Entity'}
                         </span>
                       </div>
-                      
+
                       {/* AI Match Assessment (when returned by AI Agent) */}
                       {result.ai_match && (
                         <div className="mb-4 p-3 rounded-lg bg-indigo-50/60 border border-indigo-200 text-sm">
                           <div className="flex flex-wrap items-center gap-2 mb-1.5">
                             <Sparkles className="h-4 w-4 text-indigo-600" />
-                            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                              result.ai_match.match_level === 'HIGH'
+                            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${result.ai_match.match_level === 'HIGH'
                                 ? 'bg-red-100 text-red-800 border border-red-200'
                                 : result.ai_match.match_level === 'MEDIUM'
-                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                                : 'bg-gray-100 text-gray-800 border border-gray-200'
-                            }`}>
+                                  ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  : 'bg-gray-100 text-gray-800 border border-gray-200'
+                              }`}>
                               AI Confidence: {result.ai_match.confidence}% ({result.ai_match.match_level})
                             </span>
                             {(result.ai_match.matched_attributes || []).map((attr: string, i: number) => (
@@ -2914,8 +2943,8 @@ const MainApp = () => {
                           <div>
                             <span className="text-gray-600 font-medium">Death Date:</span>
                             <span className="ml-2 text-red-600">
-                              {result.properties.deathDate[0] === result.properties.deathDate[0].slice(0, 7) + '-01' 
-                                ? result.properties.deathDate[0].slice(0, 7) 
+                              {result.properties.deathDate[0] === result.properties.deathDate[0].slice(0, 7) + '-01'
+                                ? result.properties.deathDate[0].slice(0, 7)
                                 : new Date(result.properties.deathDate[0]).toLocaleDateString()}
                             </span>
                           </div>
@@ -2996,312 +3025,321 @@ const MainApp = () => {
                             Detailed Entity Profile
                           </h5>
 
-                      {/* Current Positions */}
-                      {result.properties?.position && result.properties.position.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Current/Former Positions:</span>
-                          <div className="mt-1 space-y-1">
-                            {result.properties.position.slice(0, 3).map((position, i) => (
-                              <div key={i} className="text-sm text-gray-700 bg-green-50 px-3 py-2 rounded border-l-3 border-green-300">
-                                {position}
+                          {/* Current Positions */}
+                          {result.properties?.position && result.properties.position.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Current/Former Positions:</span>
+                              <div className="mt-1 space-y-1">
+                                {result.properties.position.slice(0, 3).map((position, i) => (
+                                  <div key={i} className="text-sm text-gray-700 bg-green-50 px-3 py-2 rounded border-l-3 border-green-300">
+                                    {position}
+                                  </div>
+                                ))}
+                                {result.properties.position.length > 3 && (
+                                  <div className="text-xs text-gray-500 px-3 py-1">
+                                    +{result.properties.position.length - 3} more positions
+                                  </div>
+                                )}
                               </div>
-                            ))}
-                            {result.properties.position.length > 3 && (
-                              <div className="text-xs text-gray-500 px-3 py-1">
-                                +{result.properties.position.length - 3} more positions
+                            </div>
+                          )}
+
+                          {/* Names and Aliases */}
+                          {result.properties?.alias && result.properties.alias.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Known Aliases:</span>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {result.properties.alias.slice(0, 5).map((alias, i) => (
+                                  <span key={i} className="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs">
+                                    {alias}
+                                  </span>
+                                ))}
+                                {result.properties.alias.length > 5 && (
+                                  <span className="px-2 py-1 text-gray-500 text-xs">
+                                    +{result.properties.alias.length - 5} more
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Topics/Sanctions */}
+                          {result.properties?.topics && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Sanctions/Topics:</span>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {result.properties.topics.map((topic, i) => (
+                                  <span key={i} className={`px-2 py-1 rounded text-xs font-medium ${topic.includes('sanction') ? 'bg-red-100 text-red-800' :
+                                      topic.includes('pep') ? 'bg-orange-100 text-orange-800' :
+                                        topic.includes('crime') ? 'bg-purple-100 text-purple-800' :
+                                          'bg-blue-100 text-blue-800'
+                                    }`}>
+                                    {topic.replace(/\./g, ' ').toUpperCase()}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Entity ID and Technical Info */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-gray-500 mb-4">
+                            <div>
+                              <span className="font-medium">Entity ID:</span>
+                              <span className="ml-2 font-mono">{result.id}</span>
+                            </div>
+                            {result.properties?.wikidataId && (
+                              <div>
+                                <span className="font-medium">Wikidata:</span>
+                                <a
+                                  href={`https://www.wikidata.org/wiki/${result.properties.wikidataId[0]}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="ml-2 font-mono text-blue-600 hover:text-blue-800"
+                                >
+                                  {result.properties.wikidataId[0]}
+                                </a>
+                              </div>
+                            )}
+                            {result.first_seen && (
+                              <div>
+                                <span className="font-medium">First Seen:</span>
+                                <span className="ml-2">{new Date(result.first_seen).toLocaleDateString()}</span>
+                              </div>
+                            )}
+                            {result.last_seen && (
+                              <div>
+                                <span className="font-medium">Last Updated:</span>
+                                <span className="ml-2">{new Date(result.last_seen).toLocaleDateString()}</span>
                               </div>
                             )}
                           </div>
-                        </div>
-                      )}
 
-                      {/* Names and Aliases */}
-                      {result.properties?.alias && result.properties.alias.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Known Aliases:</span>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {result.properties.alias.slice(0, 5).map((alias, i) => (
-                              <span key={i} className="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs">
-                                {alias}
-                              </span>
-                            ))}
-                            {result.properties.alias.length > 5 && (
-                              <span className="px-2 py-1 text-gray-500 text-xs">
-                                +{result.properties.alias.length - 5} more
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                          {/* Notes from OpenSanctions */}
+                          {result.properties?.notes && result.properties.notes.length > 0 && (
+                            <div className="mb-4 p-3 bg-blue-50 rounded-lg border-l-4 border-blue-500">
+                              <h6 className="font-medium text-blue-900 text-sm mb-2">Official Notes:</h6>
+                              {result.properties.notes.map((note, i) => (
+                                <p key={i} className="text-sm text-blue-800 mb-1">{note}</p>
+                              ))}
+                            </div>
+                          )}
 
-                      {/* Topics/Sanctions */}
-                      {result.properties?.topics && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Sanctions/Topics:</span>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {result.properties.topics.map((topic, i) => (
-                              <span key={i} className={`px-2 py-1 rounded text-xs font-medium ${
-                                topic.includes('sanction') ? 'bg-red-100 text-red-800' :
-                                topic.includes('pep') ? 'bg-orange-100 text-orange-800' :
-                                topic.includes('crime') ? 'bg-purple-100 text-purple-800' :
-                                'bg-blue-100 text-blue-800'
-                              }`}>
-                                {topic.replace(/\./g, ' ').toUpperCase()}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Entity ID and Technical Info */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-gray-500 mb-4">
-                        <div>
-                          <span className="font-medium">Entity ID:</span>
-                          <span className="ml-2 font-mono">{result.id}</span>
-                        </div>
-                        {result.properties?.wikidataId && (
-                          <div>
-                            <span className="font-medium">Wikidata:</span>
-                            <a 
-                              href={`https://www.wikidata.org/wiki/${result.properties.wikidataId[0]}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="ml-2 font-mono text-blue-600 hover:text-blue-800"
-                            >
-                              {result.properties.wikidataId[0]}
-                            </a>
-                          </div>
-                        )}
-                        {result.first_seen && (
-                          <div>
-                            <span className="font-medium">First Seen:</span>
-                            <span className="ml-2">{new Date(result.first_seen).toLocaleDateString()}</span>
-                          </div>
-                        )}
-                        {result.last_seen && (
-                          <div>
-                            <span className="font-medium">Last Updated:</span>
-                            <span className="ml-2">{new Date(result.last_seen).toLocaleDateString()}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Notes from OpenSanctions */}
-                      {result.properties?.notes && result.properties.notes.length > 0 && (
-                        <div className="mb-4 p-3 bg-blue-50 rounded-lg border-l-4 border-blue-500">
-                          <h6 className="font-medium text-blue-900 text-sm mb-2">Official Notes:</h6>
-                          {result.properties.notes.map((note, i) => (
-                            <p key={i} className="text-sm text-blue-800 mb-1">{note}</p>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Addresses */}
-                      {result.properties?.address && result.properties.address.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Addresses:</span>
-                          <div className="mt-1 space-y-1">
-                            {result.properties.address.slice(0, 3).map((address, i) => (
-                              <div key={i} className="text-sm text-gray-700 bg-gray-50 px-3 py-2 rounded">
-                                {address}
+                          {/* Addresses */}
+                          {result.properties?.address && result.properties.address.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Addresses:</span>
+                              <div className="mt-1 space-y-1">
+                                {result.properties.address.slice(0, 3).map((address, i) => (
+                                  <div key={i} className="text-sm text-gray-700 bg-gray-50 px-3 py-2 rounded">
+                                    {address}
+                                  </div>
+                                ))}
+                                {result.properties.address.length > 3 && (
+                                  <div className="text-xs text-gray-500 px-3 py-1">
+                                    +{result.properties.address.length - 3} more addresses
+                                  </div>
+                                )}
                               </div>
-                            ))}
-                            {result.properties.address.length > 3 && (
-                              <div className="text-xs text-gray-500 px-3 py-1">
-                                +{result.properties.address.length - 3} more addresses
+                            </div>
+                          )}
+
+                          {/* Phone Numbers */}
+                          {result.properties?.phone && result.properties.phone.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Phone Numbers:</span>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                {result.properties.phone.map((phone, i) => (
+                                  <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-mono">
+                                    {phone}
+                                  </span>
+                                ))}
                               </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                            </div>
+                          )}
 
-                      {/* Phone Numbers */}
-                      {result.properties?.phone && result.properties.phone.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Phone Numbers:</span>
-                          <div className="mt-1 flex flex-wrap gap-2">
-                            {result.properties.phone.map((phone, i) => (
-                              <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-mono">
-                                {phone}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Email Addresses */}
-                      {result.properties?.email && result.properties.email.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Email Addresses:</span>
-                          <div className="mt-1 flex flex-wrap gap-2">
-                            {result.properties.email.map((email, i) => (
-                              <span key={i} className="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs font-mono">
-                                {email}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Passport Numbers */}
-                      {result.properties?.passportNumber && result.properties.passportNumber.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Passport Numbers:</span>
-                          <div className="mt-1 flex flex-wrap gap-2">
-                            {result.properties.passportNumber.map((passport, i) => (
-                              <span key={i} className="px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs font-mono">
-                                {passport}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* ID Numbers (National ID, Social Security, etc.) */}
-                      {result.properties?.idNumber && result.properties.idNumber.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">🆔 National ID Numbers:</span>
-                          <div className="mt-1 flex flex-wrap gap-2">
-                            {result.properties.idNumber.map((id, i) => (
-                              <span key={i} className="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs font-mono">
-                                {id}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Tax ID Numbers */}
-                      {result.properties?.taxNumber && result.properties.taxNumber.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Tax ID Numbers:</span>
-                          <div className="mt-1 flex flex-wrap gap-2">
-                            {result.properties.taxNumber.map((tax, i) => (
-                              <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-mono">
-                                {tax}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Family Relations */}
-                      {result.properties?.familyRelation && result.properties.familyRelation.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Family Relations:</span>
-                          <div className="mt-1 space-y-1">
-                            {result.properties.familyRelation.slice(0, 5).map((relation, i) => (
-                              <div key={i} className="text-sm text-gray-700 bg-pink-50 px-3 py-2 rounded border-l-3 border-pink-300">
-                                {relation}
+                          {/* Email Addresses */}
+                          {result.properties?.email && result.properties.email.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Email Addresses:</span>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                {result.properties.email.map((email, i) => (
+                                  <span key={i} className="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs font-mono">
+                                    {email}
+                                  </span>
+                                ))}
                               </div>
-                            ))}
-                            {result.properties.familyRelation.length > 5 && (
-                              <div className="text-xs text-gray-500 px-3 py-1">
-                                +{result.properties.familyRelation.length - 5} more relations
+                            </div>
+                          )}
+
+                          {/* Passport Numbers */}
+                          {result.properties?.passportNumber && result.properties.passportNumber.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Passport Numbers:</span>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                {result.properties.passportNumber.map((passport, i) => (
+                                  <span key={i} className="px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs font-mono">
+                                    {passport}
+                                  </span>
+                                ))}
                               </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                            </div>
+                          )}
 
-                      {/* Associates/Business Relations */}
-                      {result.properties?.associate && result.properties.associate.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Known Associates:</span>
-                          <div className="mt-1 space-y-1">
-                            {result.properties.associate.slice(0, 3).map((associate, i) => (
-                              <div key={i} className="text-sm text-gray-700 bg-yellow-50 px-3 py-2 rounded border-l-3 border-yellow-300">
-                                {associate}
+                          {/* ID Numbers (National ID, Social Security, etc.) */}
+                          {result.properties?.idNumber && result.properties.idNumber.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">🆔 National ID Numbers:</span>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                {result.properties.idNumber.map((id, i) => (
+                                  <span key={i} className="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs font-mono">
+                                    {id}
+                                  </span>
+                                ))}
                               </div>
-                            ))}
-                            {result.properties.associate.length > 3 && (
-                              <div className="text-xs text-gray-500 px-3 py-1">
-                                +{result.properties.associate.length - 3} more associates
+                            </div>
+                          )}
+
+                          {/* Tax ID Numbers */}
+                          {result.properties?.taxNumber && result.properties.taxNumber.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Tax ID Numbers:</span>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                {result.properties.taxNumber.map((tax, i) => (
+                                  <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-mono">
+                                    {tax}
+                                  </span>
+                                ))}
                               </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                            </div>
+                          )}
 
-                      {/* Position/Title */}
-                      {result.properties?.position && result.properties.position.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Positions/Titles:</span>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {result.properties.position.map((position, i) => (
-                              <span key={i} className="px-2 py-1 bg-orange-100 text-orange-800 rounded text-xs">
-                                {position}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                          {/* Family Relations */}
+                          {result.properties?.familyRelation && result.properties.familyRelation.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Family Relations:</span>
+                              <div className="mt-1 space-y-1">
+                                {result.properties.familyRelation.slice(0, 5).map((relation, i) => (
+                                  <div key={i} className="text-sm text-gray-700 bg-pink-50 px-3 py-2 rounded border-l-3 border-pink-300">
+                                    {relation}
+                                  </div>
+                                ))}
+                                {result.properties.familyRelation.length > 5 && (
+                                  <div className="text-xs text-gray-500 px-3 py-1">
+                                    +{result.properties.familyRelation.length - 5} more relations
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
 
-                      {/* Aliases */}
-                      {result.properties?.alias && result.properties.alias.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Also known as:</span>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {result.properties.alias.slice(0, 5).map((alias, i) => (
-                              <span key={i} className="px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs">
-                                {alias}
-                              </span>
-                            ))}
-                            {result.properties.alias.length > 5 && (
-                              <span className="px-2 py-1 bg-gray-100 text-gray-500 rounded text-xs">
-                                +{result.properties.alias.length - 5} more aliases
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                          {/* Associates/Business Relations */}
+                          {result.properties?.associate && result.properties.associate.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Known Associates:</span>
+                              <div className="mt-1 space-y-1">
+                                {result.properties.associate.slice(0, 3).map((associate, i) => (
+                                  <div key={i} className="text-sm text-gray-700 bg-yellow-50 px-3 py-2 rounded border-l-3 border-yellow-300">
+                                    {associate}
+                                  </div>
+                                ))}
+                                {result.properties.associate.length > 3 && (
+                                  <div className="text-xs text-gray-500 px-3 py-1">
+                                    +{result.properties.associate.length - 3} more associates
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
 
-                      {/* All other names */}
-                      {result.properties?.name && result.properties.name.length > 1 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">All Names:</span>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {result.properties.name.slice(0, 6).map((name, i) => (
-                              <span key={i} className="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
-                                {name}
-                              </span>
-                            ))}
-                            {result.properties.name.length > 6 && (
-                              <span className="px-2 py-1 bg-indigo-100 text-indigo-500 rounded text-xs">
-                                +{result.properties.name.length - 6} more
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                          {/* Position/Title */}
+                          {result.properties?.position && result.properties.position.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Positions/Titles:</span>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {result.properties.position.map((position, i) => (
+                                  <span key={i} className="px-2 py-1 bg-orange-100 text-orange-800 rounded text-xs">
+                                    {position}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
-                      {/* Data Sources Detail */}
-                      {result.datasets && result.datasets.length > 0 && (
-                        <div className="mb-4">
-                          <span className="text-gray-600 font-medium text-sm">Data Sources:</span>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {result.datasets.map((dataset, i) => (
-                              <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs">
-                                {dataset.replace(/_/g, ' ').toUpperCase()}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                          {/* Aliases */}
+                          {result.properties?.alias && result.properties.alias.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Also known as:</span>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {result.properties.alias.slice(0, 5).map((alias, i) => (
+                                  <span key={i} className="px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs">
+                                    {alias}
+                                  </span>
+                                ))}
+                                {result.properties.alias.length > 5 && (
+                                  <span className="px-2 py-1 bg-gray-100 text-gray-500 rounded text-xs">
+                                    +{result.properties.alias.length - 5} more aliases
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
 
-                      {/* Risk Assessment */}
-                      {result.recommended_action && (
-                        <div className="p-3 bg-gray-50 rounded-lg">
-                          <h5 className="font-medium text-gray-900 mb-1">Recommendation</h5>
-                          <p className="text-sm text-gray-600">{result.recommended_action}</p>
-                        </div>
-                      )}
+                          {/* All other names */}
+                          {result.properties?.name && result.properties.name.length > 1 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">All Names:</span>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {result.properties.name.slice(0, 6).map((name, i) => (
+                                  <span key={i} className="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
+                                    {name}
+                                  </span>
+                                ))}
+                                {result.properties.name.length > 6 && (
+                                  <span className="px-2 py-1 bg-indigo-100 text-indigo-500 rounded text-xs">
+                                    +{result.properties.name.length - 6} more
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Data Sources Detail */}
+                          {result.datasets && result.datasets.length > 0 && (
+                            <div className="mb-4">
+                              <span className="text-gray-600 font-medium text-sm">Data Sources:</span>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {result.datasets.map((dataset, i) => (
+                                  <span key={i} className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs">
+                                    {dataset.replace(/_/g, ' ').toUpperCase()}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Risk Assessment */}
+                          {result.recommended_action && (
+                            <div className="p-3 bg-gray-50 rounded-lg">
+                              <h5 className="font-medium text-gray-900 mb-1">Recommendation</h5>
+                              <p className="text-sm text-gray-600">{result.recommended_action}</p>
+                            </div>
+                          )}
 
                         </div>
                       )}
 
                       {/* Action Buttons */}
-                      <div className="mt-4 flex justify-end gap-3">
+                      <div className="mt-4 flex flex-wrap justify-end gap-3">
+                        {/* Discuss with AI Investigator Button */}
+                        <button
+                          onClick={() => openEntityInInvestigator(result)}
+                          className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-lg hover:from-indigo-700 hover:to-violet-700 flex items-center gap-2 text-sm font-medium shadow-sm transition-all"
+                          title="Start an interactive AI investigation session about this entity"
+                        >
+                          <Sparkles className="h-4 w-4" />
+                          Discuss with AI
+                        </button>
+
                         {/* Whitelist Button */}
                         {!isWhitelisted(result.id || `entity-${index}`) ? (
                           <button
@@ -3343,11 +3381,10 @@ const MainApp = () => {
                               showToast('Entity is already flagged for review.', 'warning');
                             }
                           }}
-                          className={`px-4 py-2 rounded-lg flex items-center gap-2 text-sm transition-colors ${
-                            reviewQueue.some(item => item.id === (result.id || `entity-${index}`))
+                          className={`px-4 py-2 rounded-lg flex items-center gap-2 text-sm transition-colors ${reviewQueue.some(item => item.id === (result.id || `entity-${index}`))
                               ? 'bg-orange-100 text-orange-800 border border-orange-300'
                               : 'bg-orange-600 text-white hover:bg-orange-700'
-                          }`}
+                            }`}
                           title="Flag this entity for manual review"
                         >
                           <AlertCircle className="h-4 w-4" />
@@ -3384,7 +3421,7 @@ const MainApp = () => {
                               <label className="block text-sm font-medium text-gray-700 mb-1">Note</label>
                               <textarea
                                 value={newNote.text}
-                                onChange={(e) => setNewNote({...newNote, text: e.target.value})}
+                                onChange={(e) => setNewNote({ ...newNote, text: e.target.value })}
                                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                                 rows="3"
                                 placeholder="Add your analysis, observations, or decision..."
@@ -3397,7 +3434,7 @@ const MainApp = () => {
                               <input
                                 type="text"
                                 value={newNote.actionTaken}
-                                onChange={(e) => setNewNote({...newNote, actionTaken: e.target.value})}
+                                onChange={(e) => setNewNote({ ...newNote, actionTaken: e.target.value })}
                                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                                 placeholder="What action did you take?"
                               />
@@ -3449,14 +3486,14 @@ const MainApp = () => {
         )}
 
         {/* Quick Examples */}
-        <div className="p-4 bg-gray-50 rounded-lg">
-          <h4 className="font-medium text-gray-900 mb-3">Try These Examples:</h4>
+        <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">Sample Screening Queries</h4>
           <div className="flex flex-wrap gap-2">
-            {['Putin', 'Trump', 'Kim Jong Un', 'OFAC', 'Iran'].map((example) => (
+            {['Putin', 'Trump', 'Aziz Akhannouch', 'Sberbank', 'Gazprom'].map((example) => (
               <button
                 key={example}
                 onClick={() => handleExampleClick(example)}
-                className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm hover:bg-gray-50 transition-colors"
+                className="px-3 py-1.5 bg-white border border-slate-200 rounded-md text-xs font-medium text-slate-700 hover:bg-sky-50 hover:border-sky-300 hover:text-sky-700 transition-colors"
                 disabled={isLoading}
                 type="button"
               >
@@ -3557,13 +3594,13 @@ const MainApp = () => {
           </div>
         </div>
       </div>
-      
+
       {/* Search History Cards */}
       {filteredHistory.length > 0 ? (
         <div className="grid grid-cols-1 gap-4">
           {filteredHistory.map((item) => (
-            <div 
-              key={item.id} 
+            <div
+              key={item.id}
               className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 hover:shadow-md transition-shadow"
             >
               <div className="flex items-start justify-between">
@@ -3574,7 +3611,7 @@ const MainApp = () => {
                       {item.search_type}
                     </span>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm mb-4">
                     <div>
                       <span className="text-gray-600 font-medium">Results:</span>
@@ -3582,11 +3619,10 @@ const MainApp = () => {
                     </div>
                     <div>
                       <span className="text-gray-600 font-medium">Source:</span>
-                      <span className={`ml-2 px-2 py-0.5 rounded text-xs font-medium ${
-                        isLiveDataSource(item.data_source)
+                      <span className={`ml-2 px-2 py-0.5 rounded text-xs font-medium ${isLiveDataSource(item.data_source)
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                           : 'bg-gray-100 text-gray-700'
-                      }`}>
+                        }`}>
                         {getDataSourceLabel(item.data_source)}
                       </span>
                     </div>
@@ -3615,7 +3651,7 @@ const MainApp = () => {
                     </div>
                   )}
                 </div>
-                
+
                 <div className="flex items-center gap-2 ml-4">
                   <button
                     onClick={() => {
@@ -3627,36 +3663,36 @@ const MainApp = () => {
                   >
                     <Search className="h-4 w-4" />
                   </button>
-                  <button 
+                  <button
                     onClick={() => downloadAttestationPdf(item.id, { decision: item.results_count === 0 ? 'CONFORME' : 'EN_COURS' })}
-                    className="p-2 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors" 
+                    className="p-2 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
                     title="Télécharger l'Attestation de Filtrage LBC/FT (PDF)"
                   >
                     <FileText className="h-4 w-4" />
                   </button>
-                  <button 
+                  <button
                     onClick={() => loadSearchDetails(item.id)}
-                    className="p-2 text-green-600 hover:text-green-800 hover:bg-green-50 rounded-lg transition-colors" 
+                    className="p-2 text-green-600 hover:text-green-800 hover:bg-green-50 rounded-lg transition-colors"
                     title="View details & notes"
                   >
                     <Eye className="h-4 w-4" />
                   </button>
-                  <button 
+                  <button
                     onClick={() => {
                       const notes = prompt('Add notes for this search:', item.notes || '');
                       if (notes !== null) {
                         updateSearchNotes(item.id, notes);
                       }
                     }}
-                    className="p-2 text-purple-600 hover:text-purple-800 hover:bg-purple-50 rounded-lg transition-colors" 
+                    className="p-2 text-purple-600 hover:text-purple-800 hover:bg-purple-50 rounded-lg transition-colors"
                     title="Add/edit search notes"
                   >
                     <MessageSquare className="h-4 w-4" />
                   </button>
                   {isAdmin && (
-                    <button 
+                    <button
                       onClick={() => deleteSearchHistory(item.id)}
-                      className="p-2 text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors" 
+                      className="p-2 text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors"
                       title="Delete search"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -3674,8 +3710,8 @@ const MainApp = () => {
             {historyFilter === 'all' ? 'No Search History' : `No ${historyFilter.replace('-', ' ')} searches`}
           </h4>
           <p className="text-gray-600 mb-6">
-            {historyFilter === 'all' 
-              ? 'Your search history will appear here after you perform searches.' 
+            {historyFilter === 'all'
+              ? 'Your search history will appear here after you perform searches.'
               : `No searches match the "${historyFilter.replace('-', ' ')}" filter.`
             }
           </p>
@@ -3758,7 +3794,7 @@ const MainApp = () => {
                   All PDF
                 </button>
               </div>
-              
+
               {/* Selected Entities Export */}
               <div className="flex gap-1">
                 <button
@@ -3791,7 +3827,7 @@ const MainApp = () => {
               <h4 className="text-xl font-semibold">
                 Blacklisted Entities ({blacklistedEntities.length})
               </h4>
-              
+
               {/* Selection Controls */}
               <div className="flex items-center gap-3">
                 <span className="text-sm text-gray-600">
@@ -3812,12 +3848,12 @@ const MainApp = () => {
                 </button>
               </div>
             </div>
-            
+
             <div className="space-y-4">
               {blacklistedEntities.map((entity) => {
                 const entityData = entity.entity_data || {};
                 const properties = entityData.properties || {};
-                
+
                 return (
                   <div key={entity.id} className="border-2 border-red-300 bg-red-50 rounded-lg p-5 hover:shadow-md transition-shadow">
                     <div className="flex items-start gap-4">
@@ -3830,11 +3866,11 @@ const MainApp = () => {
                           className="h-4 w-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 focus:ring-2"
                         />
                       </div>
-                      
+
                       <div className="flex-1">
                         <div className="flex items-center gap-3 mb-4">
-                          {entityData.schema === 'Person' ? 
-                            <User className="h-6 w-6 text-gray-600" /> : 
+                          {entityData.schema === 'Person' ?
+                            <User className="h-6 w-6 text-gray-600" /> :
                             <Building className="h-6 w-6 text-gray-600" />
                           }
                           <h4 className="text-lg font-semibold text-gray-900">
@@ -3847,7 +3883,7 @@ const MainApp = () => {
                             {entityData.schema || 'Entity'}
                           </span>
                         </div>
-                        
+
                         {/* Basic Information Grid */}
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-sm mb-4">
                           {properties.birthDate && (
@@ -3902,8 +3938,8 @@ const MainApp = () => {
                             <div>
                               <span className="text-gray-600 font-medium">Death Date:</span>
                               <span className="ml-2 text-red-600">
-                                {properties.deathDate[0] === properties.deathDate[0].slice(0, 7) + '-01' 
-                                  ? properties.deathDate[0].slice(0, 7) 
+                                {properties.deathDate[0] === properties.deathDate[0].slice(0, 7) + '-01'
+                                  ? properties.deathDate[0].slice(0, 7)
                                   : new Date(properties.deathDate[0]).toLocaleDateString()}
                               </span>
                             </div>
@@ -3978,12 +4014,11 @@ const MainApp = () => {
                             <span className="text-gray-600 font-medium text-sm">Sanctions/Topics:</span>
                             <div className="mt-1 flex flex-wrap gap-1">
                               {properties.topics.map((topic, i) => (
-                                <span key={i} className={`px-2 py-1 rounded text-xs font-medium ${
-                                  topic.includes('sanction') ? 'bg-red-100 text-red-800' :
-                                  topic.includes('pep') ? 'bg-orange-100 text-orange-800' :
-                                  topic.includes('crime') ? 'bg-purple-100 text-purple-800' :
-                                  'bg-blue-100 text-blue-800'
-                                }`}>
+                                <span key={i} className={`px-2 py-1 rounded text-xs font-medium ${topic.includes('sanction') ? 'bg-red-100 text-red-800' :
+                                    topic.includes('pep') ? 'bg-orange-100 text-orange-800' :
+                                      topic.includes('crime') ? 'bg-purple-100 text-purple-800' :
+                                        'bg-blue-100 text-blue-800'
+                                  }`}>
                                   {topic.replace(/\./g, ' ').toUpperCase()}
                                 </span>
                               ))}
@@ -4000,7 +4035,7 @@ const MainApp = () => {
                           {properties.wikidataId && (
                             <div>
                               <span className="font-medium">Wikidata:</span>
-                              <a 
+                              <a
                                 href={`https://www.wikidata.org/wiki/${properties.wikidataId[0]}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -4116,7 +4151,7 @@ const MainApp = () => {
                               </button>
                             </div>
                           </div>
-                          
+
                           {editingBlacklistedNote === entity.id ? (
                             /* Inline editing mode */
                             <NotesTextarea
@@ -4214,15 +4249,15 @@ const MainApp = () => {
                     <div className="flex items-start justify-between mb-4">
                       <div className="flex-1">
                         <div className="flex items-center gap-3 mb-2">
-                          {result.schema === 'Person' ? 
-                            <User className="h-5 w-5 text-gray-600" /> : 
+                          {result.schema === 'Person' ?
+                            <User className="h-5 w-5 text-gray-600" /> :
                             <Building className="h-5 w-5 text-gray-600" />
                           }
                           <h4 className="text-lg font-semibold text-gray-900">
                             {result.caption || result.name || 'Unknown Entity'}
                           </h4>
                         </div>
-                        
+
                         <div className="grid grid-cols-2 gap-4 text-sm mb-3">
                           <div>
                             <span className="text-gray-600 font-medium">Country:</span>
@@ -4238,7 +4273,7 @@ const MainApp = () => {
                           </div>
                         </div>
                       </div>
-                      
+
                       <button
                         onClick={() => setNewNote({
                           entityId: result.id,
@@ -4285,7 +4320,7 @@ const MainApp = () => {
                             <label className="block text-sm font-medium text-gray-700 mb-1">Note</label>
                             <textarea
                               value={newNote.text}
-                              onChange={(e) => setNewNote({...newNote, text: e.target.value})}
+                              onChange={(e) => setNewNote({ ...newNote, text: e.target.value })}
                               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                               rows="3"
                               placeholder="Add your analysis or observation..."
@@ -4298,7 +4333,7 @@ const MainApp = () => {
                             <input
                               type="text"
                               value={newNote.actionTaken}
-                              onChange={(e) => setNewNote({...newNote, actionTaken: e.target.value})}
+                              onChange={(e) => setNewNote({ ...newNote, actionTaken: e.target.value })}
                               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                               placeholder="What did you do?"
                             />
@@ -4404,7 +4439,7 @@ const MainApp = () => {
         },
         body: JSON.stringify(newUser)
       });
-      
+
       if (response.ok) {
         setShowCreateUser(false);
         setNewUser({ email: '', username: '', password: '', full_name: '', role: 'viewer', organization: '', department: '' });
@@ -4431,7 +4466,7 @@ const MainApp = () => {
     const [localNewUser, setLocalNewUser] = useState({
       email: '', username: '', password: '', full_name: '', role: 'viewer', organization: '', department: ''
     });
-    
+
     // Advanced user management state
     const [editingUser, setEditingUser] = useState(null);
     const [showUserDetails, setShowUserDetails] = useState(null);
@@ -4455,14 +4490,14 @@ const MainApp = () => {
     const filteredUsers = useMemo(() => {
       return localUsers.filter(user => {
         const matchesRole = !userFilter.role || user.role === userFilter.role;
-        const matchesStatus = !userFilter.status || 
+        const matchesStatus = !userFilter.status ||
           (userFilter.status === 'active' && user.is_active) ||
           (userFilter.status === 'inactive' && !user.is_active);
-        const matchesSearch = !userFilter.search || 
+        const matchesSearch = !userFilter.search ||
           user.full_name.toLowerCase().includes(userFilter.search.toLowerCase()) ||
           user.email.toLowerCase().includes(userFilter.search.toLowerCase()) ||
           user.username.toLowerCase().includes(userFilter.search.toLowerCase());
-        
+
         return matchesRole && matchesStatus && matchesSearch;
       });
     }, [localUsers, userFilter]);
@@ -4623,7 +4658,7 @@ const MainApp = () => {
         const response = await fetch(`/api/v1/auth/users/${userId}/activity`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
-        
+
         if (response.ok) {
           const activity = await response.json();
           setShowUserDetails(activity);
@@ -4649,12 +4684,12 @@ const MainApp = () => {
                 type="text"
                 placeholder="Search users..."
                 value={userFilter.search}
-                onChange={(e) => setUserFilter({...userFilter, search: e.target.value})}
+                onChange={(e) => setUserFilter({ ...userFilter, search: e.target.value })}
                 className="px-3 py-2 border border-gray-300 rounded-md text-sm"
               />
               <select
                 value={userFilter.role}
-                onChange={(e) => setUserFilter({...userFilter, role: e.target.value})}
+                onChange={(e) => setUserFilter({ ...userFilter, role: e.target.value })}
                 className="px-3 py-2 border border-gray-300 rounded-md text-sm"
               >
                 <option value="">All Roles</option>
@@ -4665,7 +4700,7 @@ const MainApp = () => {
               </select>
               <select
                 value={userFilter.status}
-                onChange={(e) => setUserFilter({...userFilter, status: e.target.value})}
+                onChange={(e) => setUserFilter({ ...userFilter, status: e.target.value })}
                 className="px-3 py-2 border border-gray-300 rounded-md text-sm"
               >
                 <option value="">All Status</option>
@@ -4673,7 +4708,7 @@ const MainApp = () => {
                 <option value="inactive">Inactive</option>
               </select>
             </div>
-            
+
             <div className="flex items-center gap-2">
               {selectedUsers.length > 0 && (
                 <>
@@ -4732,8 +4767,8 @@ const MainApp = () => {
                       />
                       <div className="flex-1">
                         {editingUser === u.id ? (
-                          <EditUserForm 
-                            user={u} 
+                          <EditUserForm
+                            user={u}
                             onSave={(data) => handleUserAction('update', u.id, data)}
                             onCancel={() => setEditingUser(null)}
                           />
@@ -4745,17 +4780,15 @@ const MainApp = () => {
                               <p className="text-sm text-gray-400">{u.organization} {u.department && `• ${u.department}`}</p>
                             )}
                             <div className="flex items-center space-x-2 mt-2">
-                              <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${
-                                u.role === 'admin' ? 'bg-red-100 text-red-800' :
-                                u.role === 'compliance_officer' ? 'bg-purple-100 text-purple-800' :
-                                u.role === 'analyst' ? 'bg-blue-100 text-blue-800' :
-                                'bg-green-100 text-green-800'
-                              }`}>
+                              <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${u.role === 'admin' ? 'bg-red-100 text-red-800' :
+                                  u.role === 'compliance_officer' ? 'bg-purple-100 text-purple-800' :
+                                    u.role === 'analyst' ? 'bg-blue-100 text-blue-800' :
+                                      'bg-green-100 text-green-800'
+                                }`}>
                                 {u.role.replace('_', ' ').toUpperCase()}
                               </span>
-                              <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${
-                                u.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                              }`}>
+                              <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${u.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                                }`}>
                                 {u.is_active ? 'ACTIVE' : 'INACTIVE'}
                               </span>
                               {u.is_superuser && (
@@ -4828,9 +4861,9 @@ const MainApp = () => {
 
           {/* User Details Modal */}
           {showUserDetails && (
-            <UserDetailsModal 
-              userActivity={showUserDetails} 
-              onClose={() => setShowUserDetails(null)} 
+            <UserDetailsModal
+              userActivity={showUserDetails}
+              onClose={() => setShowUserDetails(null)}
             />
           )}
         </div>
@@ -5009,25 +5042,24 @@ const MainApp = () => {
                 <div className="flex items-start justify-between mb-4">
                   <div>
                     <div className="flex items-center gap-3">
-                      {reviewItem.entity.schema === 'Person' ? 
-                        <User className="h-6 w-6 text-gray-600" /> : 
+                      {reviewItem.entity.schema === 'Person' ?
+                        <User className="h-6 w-6 text-gray-600" /> :
                         <Building className="h-6 w-6 text-gray-600" />
                       }
                       <h3 className="text-lg font-semibold text-gray-900">
                         {reviewItem.entity.caption || reviewItem.entity.name || 'Unknown Entity'}
                       </h3>
-                      <span className={`px-2 py-1 rounded text-xs font-medium ${
-                        reviewItem.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
-                        reviewItem.status === 'approved' ? 'bg-green-100 text-green-800' :
-                        reviewItem.status === 'rejected' ? 'bg-red-100 text-red-800' :
-                        'bg-blue-100 text-blue-800'
-                      }`}>
+                      <span className={`px-2 py-1 rounded text-xs font-medium ${reviewItem.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
+                          reviewItem.status === 'approved' ? 'bg-green-100 text-green-800' :
+                            reviewItem.status === 'rejected' ? 'bg-red-100 text-red-800' :
+                              'bg-blue-100 text-blue-800'
+                        }`}>
                         {reviewItem.status.replace('_', ' ').toUpperCase()}
                       </span>
                     </div>
                     <div className="mt-2 text-sm text-gray-600">
-                      <strong>Reason:</strong> {reviewItem.reason} • 
-                      <strong> Confidence:</strong> {reviewItem.confidence}% • 
+                      <strong>Reason:</strong> {reviewItem.reason} •
+                      <strong> Confidence:</strong> {reviewItem.confidence}% •
                       <strong> Flagged:</strong> {new Date(reviewItem.flaggedAt).toLocaleString()}
                     </div>
                   </div>
@@ -5062,11 +5094,10 @@ const MainApp = () => {
                       const notes = prompt('Add review notes (optional):');
                       makeReviewDecision(reviewItem.id, 'approved', notes || '');
                     }}
-                    className={`px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2 ${
-                      reviewItem.status === 'approved' 
-                        ? 'bg-green-700 text-white border-2 border-green-800' 
+                    className={`px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2 ${reviewItem.status === 'approved'
+                        ? 'bg-green-700 text-white border-2 border-green-800'
                         : 'bg-green-600 text-white'
-                    }`}
+                      }`}
                   >
                     <CheckCircle className="h-4 w-4" />
                     {reviewItem.status === 'approved' ? 'Approved ✓' : 'Approve Match'}
@@ -5076,11 +5107,10 @@ const MainApp = () => {
                       const notes = prompt('Add rejection reason (optional):');
                       makeReviewDecision(reviewItem.id, 'rejected', notes || '');
                     }}
-                    className={`px-4 py-2 rounded-lg hover:bg-red-700 flex items-center gap-2 ${
-                      reviewItem.status === 'rejected' 
-                        ? 'bg-red-700 text-white border-2 border-red-800' 
+                    className={`px-4 py-2 rounded-lg hover:bg-red-700 flex items-center gap-2 ${reviewItem.status === 'rejected'
+                        ? 'bg-red-700 text-white border-2 border-red-800'
                         : 'bg-red-600 text-white'
-                    }`}
+                      }`}
                   >
                     <X className="h-4 w-4" />
                     {reviewItem.status === 'rejected' ? 'Rejected ✓' : 'Reject Match'}
@@ -5090,11 +5120,10 @@ const MainApp = () => {
                       const notes = prompt('What additional information is needed?');
                       makeReviewDecision(reviewItem.id, 'needs_more_info', notes || '');
                     }}
-                    className={`px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2 ${
-                      reviewItem.status === 'needs_more_info' 
-                        ? 'bg-blue-700 text-white border-2 border-blue-800' 
+                    className={`px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2 ${reviewItem.status === 'needs_more_info'
+                        ? 'bg-blue-700 text-white border-2 border-blue-800'
                         : 'bg-blue-600 text-white'
-                    }`}
+                      }`}
                   >
                     <AlertCircle className="h-4 w-4" />
                     {reviewItem.status === 'needs_more_info' ? 'Needs Info ✓' : 'Needs More Info'}
@@ -5219,8 +5248,8 @@ const MainApp = () => {
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
-                      {whitelistItem.entity.schema === 'Person' ? 
-                        <User className="h-6 w-6 text-gray-600" /> : 
+                      {whitelistItem.entity.schema === 'Person' ?
+                        <User className="h-6 w-6 text-gray-600" /> :
                         <Building className="h-6 w-6 text-gray-600" />
                       }
                       <h3 className="text-lg font-semibold text-gray-900">
@@ -5231,8 +5260,8 @@ const MainApp = () => {
                       </span>
                     </div>
                     <div className="text-sm text-gray-600">
-                      <strong>Reason:</strong> {whitelistItem.reason} • 
-                      <strong> Added:</strong> {new Date(whitelistItem.whitelistedAt).toLocaleString()} • 
+                      <strong>Reason:</strong> {whitelistItem.reason} •
+                      <strong> Added:</strong> {new Date(whitelistItem.whitelistedAt).toLocaleString()} •
                       <strong> By:</strong> {whitelistItem.whitelistedBy}
                     </div>
                   </div>
@@ -5305,14 +5334,14 @@ const MainApp = () => {
     const filteredUsers = useMemo(() => {
       return users.filter(user => {
         const matchesRole = !userFilter.role || user.role === userFilter.role;
-        const matchesStatus = !userFilter.status || 
+        const matchesStatus = !userFilter.status ||
           (userFilter.status === 'active' && user.is_active) ||
           (userFilter.status === 'inactive' && !user.is_active);
-        const matchesSearch = !userFilter.search || 
+        const matchesSearch = !userFilter.search ||
           user.full_name.toLowerCase().includes(userFilter.search.toLowerCase()) ||
           user.email.toLowerCase().includes(userFilter.search.toLowerCase()) ||
           user.username.toLowerCase().includes(userFilter.search.toLowerCase());
-        
+
         return matchesRole && matchesStatus && matchesSearch;
       });
     }, [users, userFilter]);
@@ -5420,7 +5449,7 @@ const MainApp = () => {
         const response = await fetch(`${API_BASE_URL}/api/v1/auth/users/${userId}/activity`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
-        
+
         if (response.ok) {
           const activity = await response.json();
           setShowUserDetails(activity);
@@ -5446,12 +5475,12 @@ const MainApp = () => {
                 type="text"
                 placeholder="Search users..."
                 value={userFilter.search}
-                onChange={(e) => setUserFilter({...userFilter, search: e.target.value})}
+                onChange={(e) => setUserFilter({ ...userFilter, search: e.target.value })}
                 className="px-3 py-2 border border-gray-300 rounded-md text-sm"
               />
               <select
                 value={userFilter.role}
-                onChange={(e) => setUserFilter({...userFilter, role: e.target.value})}
+                onChange={(e) => setUserFilter({ ...userFilter, role: e.target.value })}
                 className="px-3 py-2 border border-gray-300 rounded-md text-sm"
               >
                 <option value="">All Roles</option>
@@ -5462,7 +5491,7 @@ const MainApp = () => {
               </select>
               <select
                 value={userFilter.status}
-                onChange={(e) => setUserFilter({...userFilter, status: e.target.value})}
+                onChange={(e) => setUserFilter({ ...userFilter, status: e.target.value })}
                 className="px-3 py-2 border border-gray-300 rounded-md text-sm"
               >
                 <option value="">All Status</option>
@@ -5470,7 +5499,7 @@ const MainApp = () => {
                 <option value="inactive">Inactive</option>
               </select>
             </div>
-            
+
             <div className="flex items-center gap-2">
               {selectedUsers.length > 0 && (
                 <>
@@ -5529,8 +5558,8 @@ const MainApp = () => {
                       />
                       <div className="flex-1">
                         {editingUser === u.id ? (
-                          <EditUserForm 
-                            user={u} 
+                          <EditUserForm
+                            user={u}
                             onSave={(data) => handleUserAction('update', u.id, data)}
                             onCancel={() => setEditingUser(null)}
                           />
@@ -5542,17 +5571,15 @@ const MainApp = () => {
                               <p className="text-sm text-gray-400">{u.organization} {u.department && `• ${u.department}`}</p>
                             )}
                             <div className="flex items-center space-x-2 mt-2">
-                              <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${
-                                u.role === 'admin' ? 'bg-red-100 text-red-800' :
-                                u.role === 'compliance_officer' ? 'bg-purple-100 text-purple-800' :
-                                u.role === 'analyst' ? 'bg-blue-100 text-blue-800' :
-                                'bg-green-100 text-green-800'
-                              }`}>
+                              <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${u.role === 'admin' ? 'bg-red-100 text-red-800' :
+                                  u.role === 'compliance_officer' ? 'bg-purple-100 text-purple-800' :
+                                    u.role === 'analyst' ? 'bg-blue-100 text-blue-800' :
+                                      'bg-green-100 text-green-800'
+                                }`}>
                                 {u.role.replace('_', ' ').toUpperCase()}
                               </span>
-                              <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${
-                                u.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                              }`}>
+                              <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${u.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                                }`}>
                                 {u.is_active ? 'ACTIVE' : 'INACTIVE'}
                               </span>
                               {u.is_superuser && (
@@ -5626,9 +5653,9 @@ const MainApp = () => {
 
         {/* User Details Modal */}
         {showUserDetails && (
-          <UserDetailsModal 
-            userActivity={showUserDetails} 
-            onClose={() => setShowUserDetails(null)} 
+          <UserDetailsModal
+            userActivity={showUserDetails}
+            onClose={() => setShowUserDetails(null)}
           />
         )}
       </div>
@@ -5803,11 +5830,10 @@ const MainApp = () => {
               userActivity.audit_logs.map((log) => (
                 <div key={log.id} className="p-2 bg-gray-50 rounded text-sm">
                   <div className="flex items-center justify-between">
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${
-                      log.action.includes('FAILED') ? 'bg-red-100 text-red-800' :
-                      log.action.includes('SUCCESS') || log.action.includes('CREATE') ? 'bg-green-100 text-green-800' :
-                      'bg-blue-100 text-blue-800'
-                    }`}>
+                    <span className={`px-2 py-1 rounded text-xs font-medium ${log.action.includes('FAILED') ? 'bg-red-100 text-red-800' :
+                        log.action.includes('SUCCESS') || log.action.includes('CREATE') ? 'bg-green-100 text-green-800' :
+                          'bg-blue-100 text-blue-800'
+                      }`}>
                       {log.action}
                     </span>
                     <span className="text-gray-500">{new Date(log.timestamp).toLocaleString()}</span>
@@ -5852,12 +5878,12 @@ const MainApp = () => {
           const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
             headers: { 'Authorization': `Bearer ${token}` }
           });
-          
+
           if (response.ok) {
             const userData = await response.json();
             setCurrentUser(userData);
             localStorage.setItem('user', JSON.stringify(userData));
-            
+
             // Update profile form with loaded data
             setProfileForm({
               full_name: userData.full_name || '',
@@ -5906,7 +5932,7 @@ const MainApp = () => {
 
     const changePassword = async (e) => {
       e.preventDefault();
-      
+
       if (passwordForm.new_password !== passwordForm.confirm_password) {
         alert('New passwords do not match');
         return;
@@ -5989,7 +6015,7 @@ const MainApp = () => {
                   <input
                     type="text"
                     value={profileForm.full_name}
-                    onChange={(e) => setProfileForm({...profileForm, full_name: e.target.value})}
+                    onChange={(e) => setProfileForm({ ...profileForm, full_name: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
                     required
                   />
@@ -5999,7 +6025,7 @@ const MainApp = () => {
                   <input
                     type="text"
                     value={profileForm.organization}
-                    onChange={(e) => setProfileForm({...profileForm, organization: e.target.value})}
+                    onChange={(e) => setProfileForm({ ...profileForm, organization: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
                   />
                 </div>
@@ -6008,7 +6034,7 @@ const MainApp = () => {
                   <input
                     type="text"
                     value={profileForm.department}
-                    onChange={(e) => setProfileForm({...profileForm, department: e.target.value})}
+                    onChange={(e) => setProfileForm({ ...profileForm, department: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
                   />
                 </div>
@@ -6053,12 +6079,11 @@ const MainApp = () => {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-500">Role</label>
-                  <span className={`inline-block px-2 py-1 rounded text-sm font-medium ${
-                    currentUser?.role === 'admin' ? 'bg-red-100 text-red-800' :
-                    currentUser?.role === 'compliance_officer' ? 'bg-purple-100 text-purple-800' :
-                    currentUser?.role === 'analyst' ? 'bg-blue-100 text-blue-800' :
-                    'bg-green-100 text-green-800'
-                  }`}>
+                  <span className={`inline-block px-2 py-1 rounded text-sm font-medium ${currentUser?.role === 'admin' ? 'bg-red-100 text-red-800' :
+                      currentUser?.role === 'compliance_officer' ? 'bg-purple-100 text-purple-800' :
+                        currentUser?.role === 'analyst' ? 'bg-blue-100 text-blue-800' :
+                          'bg-green-100 text-green-800'
+                    }`}>
                     {currentUser?.role?.replace('_', ' ').toUpperCase()}
                   </span>
                 </div>
@@ -6072,9 +6097,8 @@ const MainApp = () => {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-500">Account Status</label>
-                  <span className={`inline-block px-2 py-1 rounded text-sm font-medium ${
-                    currentUser?.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                  }`}>
+                  <span className={`inline-block px-2 py-1 rounded text-sm font-medium ${currentUser?.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                    }`}>
                     {currentUser?.is_active ? 'ACTIVE' : 'INACTIVE'}
                   </span>
                 </div>
@@ -6118,7 +6142,7 @@ const MainApp = () => {
                   <input
                     type="password"
                     value={passwordForm.old_password}
-                    onChange={(e) => setPasswordForm({...passwordForm, old_password: e.target.value})}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, old_password: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
                     required
                   />
@@ -6128,7 +6152,7 @@ const MainApp = () => {
                   <input
                     type="password"
                     value={passwordForm.new_password}
-                    onChange={(e) => setPasswordForm({...passwordForm, new_password: e.target.value})}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
                     minLength="6"
                     required
@@ -6139,7 +6163,7 @@ const MainApp = () => {
                   <input
                     type="password"
                     value={passwordForm.confirm_password}
-                    onChange={(e) => setPasswordForm({...passwordForm, confirm_password: e.target.value})}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
                     minLength="6"
                     required
@@ -6193,11 +6217,10 @@ const MainApp = () => {
             <div className="flex items-start justify-between">
               <div className="flex-1">
                 <div className="flex items-center space-x-2 mb-2">
-                  <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${
-                    log.action.includes('FAILED') ? 'bg-red-100 text-red-800' :
-                    log.action.includes('SUCCESS') || log.action.includes('CREATE') ? 'bg-green-100 text-green-800' :
-                    'bg-blue-100 text-blue-800'
-                  }`}>
+                  <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${log.action.includes('FAILED') ? 'bg-red-100 text-red-800' :
+                      log.action.includes('SUCCESS') || log.action.includes('CREATE') ? 'bg-green-100 text-green-800' :
+                        'bg-blue-100 text-blue-800'
+                    }`}>
                     {log.action}
                   </span>
                   <span className="text-sm text-gray-500">{log.user_email || 'System'}</span>
@@ -6233,120 +6256,138 @@ const MainApp = () => {
     }
   };
 
+  const pendingReviewCount = reviewQueue.filter(item => item.status === 'pending').length;
+  const primaryNavItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: Globe },
+    { id: 'investigator', label: 'AI Investigator', icon: Sparkles },
+    { id: 'search', label: 'Sanctions & PEP', icon: Search },
+    { id: 'continuous', label: 'Continuous Screening', icon: Activity },
+    { id: 'batch', label: 'Batch Upload', icon: Upload },
+    { id: 'entities', label: 'Sanctioned Entities', icon: Building2 },
+    { id: 'history', label: 'Search History', icon: History },
+    { id: 'review', label: 'Review Queue', icon: Target, badge: pendingReviewCount },
+    { id: 'whitelist', label: 'Whitelist', icon: Shield, badge: whitelist.length },
+    { id: 'blacklist', label: 'Blacklist', icon: UserX, badge: blacklistedEntities.length },
+    { id: 'profile', label: 'Profile', icon: UserIcon }
+  ];
+  const adminNavItems = [
+    { id: 'users', label: 'User Management', icon: Users },
+    { id: 'documentation', label: 'Documentation', icon: BookOpen },
+    { id: 'audit', label: 'Audit Logs', icon: Eye },
+    { id: 'control-missions', label: 'Control Missions', icon: Briefcase }
+  ];
+
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
       {/* Header */}
-      <header className="bg-white shadow-sm border-b">
-        <div className="max-w-7xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="bg-blue-600 p-2 rounded-lg">
-                <Search className="h-6 w-6 text-white" />
-              </div>
-              <div>
-                <h1 className="text-xl font-bold text-gray-900">AtlasWatch</h1>
-                <p className="text-sm text-gray-600">Professional Sanctions Screening Platform</p>
+      <header className="h-14 bg-white border-b border-slate-200 flex-shrink-0 z-20">
+        <div className="h-full px-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={toggleSidebar}
+              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-md transition-colors"
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
+            <div className="flex items-center gap-2.5">
+              <AtlasSonarLogo size={32} className="flex-shrink-0 shadow-sm" />
+              <div className="leading-tight">
+                <h1 className="text-base font-bold text-slate-900 tracking-tight">Atlas Sonar</h1>
+                <p className="text-[11px] text-slate-500 hidden sm:block">Sanctions &amp; PEP Intelligence</p>
               </div>
             </div>
-            <div className="flex items-center space-x-4">
-              <div className="text-sm text-right">
-                <div className="text-gray-900 font-medium">{user?.full_name || user?.username || 'User'}</div>
-                <div className="text-gray-500 capitalize">{user?.role?.replace('_', ' ') || 'viewer'}</div>
-              </div>
-              <button
-                onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
-                title="Sign Out"
-              >
-                <LogOut className="h-4 w-4" />
-                <span>Sign Out</span>
-              </button>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right leading-tight hidden sm:block">
+              <div className="text-xs font-semibold text-slate-800">{user?.full_name || user?.username || 'User'}</div>
+              <div className="text-[11px] text-slate-500 capitalize">{user?.role?.replace('_', ' ') || 'viewer'}</div>
             </div>
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50 transition-colors"
+              title="Sign Out"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign Out</span>
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Main Layout with Sidebar */}
-      <div className="flex h-screen bg-gray-50">
+      {/* Main Layout with Foldable Sidebar */}
+      <div className="flex flex-1 min-h-0 bg-slate-50">
         {/* Vertical Navigation Sidebar */}
-        <nav className="bg-white shadow-lg border-r border-gray-200 w-64 flex-shrink-0 overflow-y-auto">
-          <div className="p-4">
-            <div className="space-y-1">
-              {[
-                { id: 'dashboard', label: 'Dashboard', icon: Globe },
-                { id: 'search', label: 'Sanctions & PEP Screening', icon: Search },
-                { id: 'continuous', label: 'Continuous Screening', icon: Activity },
-                { id: 'batch', label: 'Batch Upload', icon: Upload },
-                { id: 'entities', label: 'Sanctioned Entities', icon: Building2 },
-                { id: 'history', label: 'Search History', icon: History },
-                { id: 'review', label: `Review Queue${reviewQueue.filter(item => item.status === 'pending').length > 0 ? ` (${reviewQueue.filter(item => item.status === 'pending').length})` : ''}`, icon: Target },
-                { id: 'whitelist', label: `Whitelist${whitelist.length > 0 ? ` (${whitelist.length})` : ''}`, icon: Shield },
-                { id: 'blacklist', label: `Blacklist${blacklistedEntities.length > 0 ? ` (${blacklistedEntities.length})` : ''}`, icon: UserX },
-                { id: 'profile', label: 'Profile', icon: UserIcon }
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-3 text-sm font-medium rounded-lg transition-colors text-left ${
-                    activeTab === tab.id
-                      ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600'
-                      : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-                  }`}
-                >
-                  <tab.icon className="h-5 w-5 flex-shrink-0" />
-                  <span className="truncate">{tab.label}</span>
-                </button>
-              ))}
-              
+        <nav
+          className={`bg-white border-r border-slate-200 flex-shrink-0 flex flex-col transition-all duration-200 ease-in-out overflow-y-auto ${sidebarCollapsed ? 'w-16' : 'w-56'
+            }`}
+        >
+          <div className={sidebarCollapsed ? 'p-2' : 'p-3'}>
+            <div className="space-y-0.5">
+              {primaryNavItems.map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    title={sidebarCollapsed ? `${tab.label}${tab.badge ? ` (${tab.badge})` : ''}` : undefined}
+                    className={`relative w-full flex items-center rounded-md text-[13px] font-medium transition-colors ${sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-2.5 px-2.5 py-2 text-left'
+                      } ${isActive
+                        ? 'bg-sky-50 text-sky-700 font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                      }`}
+                  >
+                    {isActive && (
+                      <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-sky-600" />
+                    )}
+                    <tab.icon className={`h-4 w-4 flex-shrink-0 ${isActive ? 'text-sky-600' : 'text-slate-500'}`} />
+                    {!sidebarCollapsed && (
+                      <>
+                        <span className="truncate flex-1">{tab.label}</span>
+                        {tab.badge && tab.badge > 0 ? (
+                          <span className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-full ${isActive ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-600'
+                            }`}>
+                            {tab.badge}
+                          </span>
+                        ) : null}
+                      </>
+                    )}
+                    {sidebarCollapsed && tab.badge && tab.badge > 0 ? (
+                      <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-sky-600" />
+                    ) : null}
+                  </button>
+                );
+              })}
+
               {isAdmin && (
-                <div className="pt-4 mt-4 border-t border-gray-200">
-                  <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2 px-3">
-                    Administration
-                  </div>
-                  <button
-                    onClick={() => setActiveTab('users')}
-                    className={`w-full flex items-center gap-3 px-3 py-3 text-sm font-medium rounded-lg transition-colors text-left ${
-                      activeTab === 'users'
-                        ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600'
-                        : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-                    }`}
-                  >
-                    <Users className="h-5 w-5 flex-shrink-0" />
-                    <span className="truncate">User Management</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('documentation')}
-                    className={`w-full flex items-center gap-3 px-3 py-3 text-sm font-medium rounded-lg transition-colors text-left ${
-                      activeTab === 'documentation'
-                        ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600'
-                        : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-                    }`}
-                  >
-                    <BookOpen className="h-5 w-5 flex-shrink-0" />
-                    <span className="truncate">Documentation</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('audit')}
-                    className={`w-full flex items-center gap-3 px-3 py-3 text-sm font-medium rounded-lg transition-colors text-left ${
-                      activeTab === 'audit'
-                        ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600'
-                        : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-                    }`}
-                  >
-                    <Eye className="h-5 w-5 flex-shrink-0" />
-                    <span className="truncate">Audit Logs</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('control-missions')}
-                    className={`w-full flex items-center gap-3 px-3 py-3 text-sm font-medium rounded-lg transition-colors text-left ${
-                      activeTab === 'control-missions'
-                        ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600'
-                        : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-                    }`}
-                  >
-                    <Briefcase className="h-5 w-5 flex-shrink-0" />
-                    <span className="truncate">Control Missions</span>
-                  </button>
+                <div className="pt-3 mt-3 border-t border-slate-200 space-y-0.5">
+                  {!sidebarCollapsed && (
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5 px-2.5">
+                      Administration
+                    </div>
+                  )}
+                  {adminNavItems.map((tab) => {
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => setActiveTab(tab.id)}
+                        title={sidebarCollapsed ? tab.label : undefined}
+                        className={`relative w-full flex items-center rounded-md text-[13px] font-medium transition-colors ${sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-2.5 px-2.5 py-2 text-left'
+                          } ${isActive
+                            ? 'bg-sky-50 text-sky-700 font-semibold'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                          }`}
+                      >
+                        {isActive && (
+                          <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-sky-600" />
+                        )}
+                        <tab.icon className={`h-4 w-4 flex-shrink-0 ${isActive ? 'text-sky-600' : 'text-slate-500'}`} />
+                        {!sidebarCollapsed && <span className="truncate">{tab.label}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -6354,27 +6395,35 @@ const MainApp = () => {
         </nav>
 
         {/* Main Content */}
-        <main className="flex-1 overflow-y-auto p-6">
-        {activeTab === 'dashboard' && <DashboardView />}
-        {activeTab === 'search' && <SearchView />}
-        {activeTab === 'continuous' && <ContinuousScreeningView />}
-        {activeTab === 'batch' && <BatchUpload />}
-        {activeTab === 'entities' && <EntityManagement isAdmin={isAdmin} />}
-        {activeTab === 'history' && <HistoryView />}
-        {activeTab === 'review' && <ReviewView />}
-        {activeTab === 'whitelist' && <WhitelistView />}
-        {activeTab === 'blacklist' && <BlacklistView />}
-        {activeTab === 'profile' && <ProfileView />}
-        {activeTab === 'users' && isAdmin && <StandaloneUserManagement />}
-        {activeTab === 'documentation' && isAdmin && <Documentation />}
-        {activeTab === 'audit' && isAdmin && <AuditView />}
-        {activeTab === 'control-missions' && isAdmin && <ControlMissions />}
-      </main>
+        <main className="flex-1 overflow-y-auto p-5">
+          {activeTab === 'dashboard' && <DashboardView />}
+          {activeTab === 'investigator' && (
+            <AIInvestigatorChat
+              initialEntity={investigatorInitialEntity}
+              onConsumeInitialEntity={() => setInvestigatorInitialEntity(null)}
+              onDownloadAttestation={downloadAttestationPdf}
+              showToast={showToast}
+            />
+          )}
+          {activeTab === 'search' && <SearchView />}
+          {activeTab === 'continuous' && <ContinuousScreeningView />}
+          {activeTab === 'batch' && <BatchUpload />}
+          {activeTab === 'entities' && <EntityManagement isAdmin={isAdmin} />}
+          {activeTab === 'history' && <HistoryView />}
+          {activeTab === 'review' && <ReviewView />}
+          {activeTab === 'whitelist' && <WhitelistView />}
+          {activeTab === 'blacklist' && <BlacklistView />}
+          {activeTab === 'profile' && <ProfileView />}
+          {activeTab === 'users' && isAdmin && <StandaloneUserManagement />}
+          {activeTab === 'documentation' && isAdmin && <Documentation />}
+          {activeTab === 'audit' && isAdmin && <AuditView />}
+          {activeTab === 'control-missions' && isAdmin && <ControlMissions />}
+        </main>
       </div>
 
       {/* Notes Modal */}
       <NotesModal />
-      
+
       {/* Remove from Blacklist Confirmation Modal */}
       {confirmUnblacklist && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -6388,10 +6437,10 @@ const MainApp = () => {
                 <p className="text-sm text-gray-600">This action cannot be undone</p>
               </div>
             </div>
-            
+
             <div className="mb-6">
               <p className="text-gray-700">
-                Are you sure you want to remove <strong>"{confirmUnblacklist.entity_name}"</strong> from the blacklist? 
+                Are you sure you want to remove <strong>"{confirmUnblacklist.entity_name}"</strong> from the blacklist?
                 This will remove it from your blacklisted entities list and any associated security notes.
               </p>
               <div className="mt-3 p-3 bg-gray-50 rounded-lg text-sm text-gray-600">
@@ -6399,7 +6448,7 @@ const MainApp = () => {
                 <div>Blacklisted: {formatDate(confirmUnblacklist.starred_at)}</div>
               </div>
             </div>
-            
+
             <div className="flex justify-end gap-3">
               <button
                 onClick={() => setConfirmUnblacklist(null)}
@@ -6418,29 +6467,27 @@ const MainApp = () => {
           </div>
         </div>
       )}
-      
+
       {/* Generic Confirmation Dialog */}
       {confirmDialog && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4 shadow-xl">
             <div className="flex items-center gap-3 mb-4">
-              <div className={`p-2 rounded-full ${
-                confirmDialog.variant === 'danger' ? 'bg-red-100' : 'bg-blue-100'
-              }`}>
-                <AlertCircle className={`h-6 w-6 ${
-                  confirmDialog.variant === 'danger' ? 'text-red-600' : 'text-blue-600'
-                }`} />
+              <div className={`p-2 rounded-full ${confirmDialog.variant === 'danger' ? 'bg-red-100' : 'bg-blue-100'
+                }`}>
+                <AlertCircle className={`h-6 w-6 ${confirmDialog.variant === 'danger' ? 'text-red-600' : 'text-blue-600'
+                  }`} />
               </div>
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">{confirmDialog.title}</h3>
                 <p className="text-sm text-gray-600">This action cannot be undone</p>
               </div>
             </div>
-            
+
             <div className="mb-6">
               <p className="text-gray-700">{confirmDialog.message}</p>
             </div>
-            
+
             <div className="flex justify-end gap-3">
               <button
                 onClick={() => setConfirmDialog(null)}
@@ -6450,11 +6497,10 @@ const MainApp = () => {
               </button>
               <button
                 onClick={confirmDialog.onConfirm}
-                className={`px-4 py-2 text-white rounded transition-colors ${
-                  confirmDialog.variant === 'danger' 
-                    ? 'bg-red-600 hover:bg-red-700' 
+                className={`px-4 py-2 text-white rounded transition-colors ${confirmDialog.variant === 'danger'
+                    ? 'bg-red-600 hover:bg-red-700'
                     : 'bg-blue-600 hover:bg-blue-700'
-                }`}
+                  }`}
               >
                 {confirmDialog.confirmText}
               </button>
@@ -6465,19 +6511,17 @@ const MainApp = () => {
       {/* Toast Notification */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 max-w-sm w-full">
-          <div className={`flex items-start gap-3 px-4 py-3 rounded-lg shadow-lg border text-sm ${
-            toast.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' :
-            toast.type === 'error' ? 'bg-red-50 border-red-200 text-red-900' :
-            toast.type === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-900' :
-            'bg-slate-50 border-slate-200 text-slate-900'
-          }`}>
+          <div className={`flex items-start gap-3 px-4 py-3 rounded-lg shadow-lg border text-sm ${toast.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' :
+              toast.type === 'error' ? 'bg-red-50 border-red-200 text-red-900' :
+                toast.type === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-900' :
+                  'bg-slate-50 border-slate-200 text-slate-900'
+            }`}>
             {toast.type === 'success' ? (
               <CheckCircle className="h-4 w-4 mt-0.5 flex-shrink-0 text-emerald-600" />
             ) : (
-              <AlertCircle className={`h-4 w-4 mt-0.5 flex-shrink-0 ${
-                toast.type === 'error' ? 'text-red-600' :
-                toast.type === 'warning' ? 'text-amber-600' : 'text-slate-600'
-              }`} />
+              <AlertCircle className={`h-4 w-4 mt-0.5 flex-shrink-0 ${toast.type === 'error' ? 'text-red-600' :
+                  toast.type === 'warning' ? 'text-amber-600' : 'text-slate-600'
+                }`} />
             )}
             <span className="flex-1">{toast.message}</span>
             <button

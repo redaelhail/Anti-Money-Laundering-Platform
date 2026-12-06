@@ -108,6 +108,10 @@ services:
       - CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
       - OPENSANCTIONS_BASE_URL=http://opensanctions-api:8000
       - OPENSANCTIONS_EXTERNAL_URL=http://localhost:9000  # For frontend proxy
+      - NVIDIA_API_KEY=${NVIDIA_API_KEY:-}
+      - NVIDIA_MODEL=${NVIDIA_MODEL:-nvidia/nemotron-3.5-super-vl-120b-a12b}
+      - NVIDIA_BASE_URL=${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      - NVIDIA_TIMEOUT=${NVIDIA_TIMEOUT:-60}
     ports:
       - "0.0.0.0:8000:8000"
     depends_on:

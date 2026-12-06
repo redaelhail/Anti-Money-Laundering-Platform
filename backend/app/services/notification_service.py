@@ -19,7 +19,7 @@ class NotificationService:
         self.smtp_port = getattr(settings, 'SMTP_PORT', 587)
         self.smtp_username = getattr(settings, 'SMTP_USERNAME', '')
         self.smtp_password = getattr(settings, 'SMTP_PASSWORD', '')
-        self.from_email = getattr(settings, 'FROM_EMAIL', 'noreply@atlaswatch.ma')
+        self.from_email = getattr(settings, 'FROM_EMAIL', 'noreply@atlassonar.ma')
         
     def send_alert_email(self, user: User, alerts: List[Alert]) -> bool:
         """Send email notification for new alerts."""
@@ -147,7 +147,7 @@ class NotificationService:
         <body>
             <div class="container">
                 <div class="header">
-                    <div class="logo">AtlasWatch</div>
+                    <div class="logo">Atlas Sonar</div>
                     <h2>New Alert Notification</h2>
                     <p>Dear {user.full_name or user.username},</p>
                     <p>We have detected {len(alerts)} new alert(s) that require your attention.</p>
@@ -199,7 +199,7 @@ class NotificationService:
                 </div>
                 
                 <div class="footer">
-                    <p>This is an automated notification from AtlasWatch. Please review these alerts promptly to ensure compliance.</p>
+                    <p>This is an automated notification from Atlas Sonar. Please review these alerts promptly to ensure compliance.</p>
                     <p>If you no longer wish to receive these notifications, you can adjust your settings in the watchlist configuration.</p>
                 </div>
             </div>
@@ -212,7 +212,7 @@ class NotificationService:
     def _generate_alert_email_text(self, user: User, alerts: List[Alert], alerts_by_severity: Dict[str, List[Alert]]) -> str:
         """Generate plain text email content for alerts."""
         text = f"""
-AtlasWatch - Alert Notification
+Atlas Sonar - Alert Notification
 
 Dear {user.full_name or user.username},
 
@@ -249,7 +249,7 @@ To review and manage these alerts, please visit:
 {getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')}/alerts
 
 ---
-This is an automated notification from AtlasWatch.
+This is an automated notification from Atlas Sonar.
 Please review these alerts promptly to ensure compliance.
 """
         

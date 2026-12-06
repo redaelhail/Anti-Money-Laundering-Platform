@@ -2,7 +2,7 @@
 AI Search Agent Service powered by NVIDIA NIM (OpenAI-compatible Chat Completions API).
 
 Takes a natural-language / free-text screening query (e.g. a name plus details such as
-birth year, place of birth, nationality, role, or organization), invokes the AtlasWatch
+birth year, place of birth, nationality, role, or organization), invokes the Atlas Sonar
 search tool with clean extracted queries, inspects the returned candidates, and returns
 the best-matching entities with structured confidence scores and explanations.
 """
@@ -25,7 +25,7 @@ SearchToolCallable = Callable[
     Awaitable[List[Dict[str, Any]]],
 ]
 
-SYSTEM_PROMPT = """You are an expert Sanctions & PEP Compliance Screening AI Agent for AtlasWatch.
+SYSTEM_PROMPT = """You are an expert Sanctions & PEP Compliance Screening AI Agent for Atlas Sonar.
 
 Your job:
 1. Parse the user's free-text screening query to extract the target entity name and any identifying details (birth year/date, place of birth, nationality/country, role/position, organization, ID/passport).
@@ -70,7 +70,7 @@ SEARCH_TOOL_SCHEMA = [
         "function": {
             "name": "search_entities",
             "description": (
-                "Search the AtlasWatch sanctions and PEP database by entity name. "
+                "Search the Atlas Sonar sanctions and PEP database by entity name. "
                 "Pass a clean name (without extra details like birth year or city) for best recall."
             ),
             "parameters": {
@@ -180,8 +180,15 @@ def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+FALLBACK_NIM_MODELS = [
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+]
+
+
 class AISearchAgentService:
-    """Orchestrates NVIDIA NIM tool-calling loops over AtlasWatch entity search."""
+    """Orchestrates NVIDIA NIM tool-calling loops over Atlas Sonar entity search."""
 
     def __init__(self) -> None:
         self.base_url = settings.NVIDIA_BASE_URL.rstrip("/")
@@ -189,12 +196,24 @@ class AISearchAgentService:
         self.timeout = settings.NVIDIA_TIMEOUT
 
     def _get_api_key(self) -> str:
-        key = settings.NVIDIA_API_KEY
+        key = (settings.NVIDIA_API_KEY or "").strip().strip('"').strip("'")
         if not key:
             raise ValueError(
                 "NVIDIA_API_KEY is not configured. Add NVIDIA_API_KEY to your .env file."
             )
         return key
+
+    def _candidate_models(self) -> List[str]:
+        configured = (self.model or "").strip()
+        ordered: List[str] = []
+        if configured and "mistral-large-4-1t" not in configured:
+            ordered.append(configured)
+        for m in FALLBACK_NIM_MODELS:
+            if m not in ordered:
+                ordered.append(m)
+        if configured and configured not in ordered:
+            ordered.append(configured)
+        return ordered
 
     async def _chat_completion(
         self,
@@ -204,32 +223,42 @@ class AISearchAgentService:
         tool_choice: Optional[str] = None,
         max_tokens: int = 1200,
     ) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": 0.1,
-            "max_tokens": max_tokens,
-        }
-        if tools is not None:
-            payload["tools"] = tools
-        if tool_choice is not None:
-            payload["tool_choice"] = tool_choice
+        last_err: Optional[Exception] = None
+        for idx, model_id in enumerate(self._candidate_models()):
+            payload: Dict[str, Any] = {
+                "model": model_id,
+                "messages": messages,
+                "temperature": 0.1,
+                "max_tokens": max_tokens,
+            }
+            if tools is not None:
+                payload["tools"] = tools
+            if tool_choice is not None:
+                payload["tool_choice"] = tool_choice
 
-        resp = await client.post(
-            f"{self.base_url}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {self._get_api_key()}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-            json=payload,
-        )
-        if resp.status_code != 200:
-            logger.error(f"NVIDIA NIM error {resp.status_code}: {resp.text[:500]}")
-            raise RuntimeError(
-                f"NVIDIA NIM API returned HTTP {resp.status_code}: {resp.text[:300]}"
-            )
-        return resp.json()
+            try:
+                resp = await client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self._get_api_key()}",
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                    },
+                    json=payload,
+                    timeout=20.0 if idx == 0 else 28.0,
+                )
+                if resp.status_code == 200:
+                    self.model = model_id
+                    return resp.json()
+                logger.warning(f"NVIDIA NIM {model_id} error {resp.status_code}: {resp.text[:300]}")
+                last_err = RuntimeError(
+                    f"NVIDIA NIM API returned HTTP {resp.status_code}: {resp.text[:250]}"
+                )
+            except Exception as e:
+                logger.warning(f"NVIDIA NIM {model_id} failed ({type(e).__name__}: {e}); trying fallback")
+                last_err = e
+
+        raise RuntimeError(f"AI Search Agent failed across candidate models: {last_err}")
 
     async def run_search(
         self,

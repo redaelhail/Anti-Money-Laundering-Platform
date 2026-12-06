@@ -11,6 +11,7 @@ from .watchlist import Watchlist, WatchlistStatus, WatchlistType
 from .monitored_entity import MonitoredEntity, MonitoringStatus, EntityType
 from .alert import Alert, AlertStatus, AlertSeverity, AlertType
 from .control_mission import Mission, MissionDocument, ActionPlan, MissionStatus, ActionPlanStatus
+from .agent_chat import AgentChatSession, AgentChatMessage
 
 __all__ = [
     "User", 
@@ -43,5 +44,7 @@ __all__ = [
     "MissionDocument",
     "ActionPlan",
     "MissionStatus",
-    "ActionPlanStatus"
+    "ActionPlanStatus",
+    "AgentChatSession",
+    "AgentChatMessage"
 ]

@@ -10,7 +10,7 @@ logger = structlog.get_logger()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting AtlasWatch API", lightweight_mode=settings.LIGHTWEIGHT_MODE)
+    logger.info("Starting Atlas Sonar API", lightweight_mode=settings.LIGHTWEIGHT_MODE)
     if settings.AUTO_INIT_DB:
         try:
             from app.database import Base, engine, SessionLocal
@@ -28,7 +28,7 @@ async def lifespan(app: FastAPI):
                         hashed_password=get_password_hash(settings.DEFAULT_ADMIN_PASSWORD),
                         full_name="Responsable Conformité (Demo)",
                         role=UserRole.ADMIN.value,
-                        organization="AtlasWatch",
+                        organization="Atlas Sonar",
                         is_active=True,
                         is_superuser=True,
                     )
@@ -40,10 +40,10 @@ async def lifespan(app: FastAPI):
         except Exception as init_err:
             logger.warning("Auto DB init skipped or failed", error=str(init_err))
     yield
-    logger.info("Shutting down AtlasWatch API")
+    logger.info("Shutting down Atlas Sonar API")
 
 app = FastAPI(
-    title="AtlasWatch API",
+    title="Atlas Sonar API",
     description="Professional Sanctions Screening Platform for Regulated Institutions",
     version="1.0.0",
     docs_url="/docs",
@@ -67,7 +67,7 @@ async def health_check():
     from app.services.moroccan_entities import moroccan_entities_service
     return {
         "status": "healthy",
-        "service": "AtlasWatch",
+        "service": "Atlas Sonar",
         "version": "1.0.0",
         "mode": "lightweight" if settings.LIGHTWEIGHT_MODE else "full",
         "local_records_loaded": len(moroccan_entities_service.entities),
@@ -76,7 +76,7 @@ async def health_check():
 @app.get("/")
 async def root():
     return {
-        "message": "AtlasWatch API",
+        "message": "Atlas Sonar API",
         "docs": "/docs",
         "health": "/health"
     }

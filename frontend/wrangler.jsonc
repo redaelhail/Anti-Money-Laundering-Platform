@@ -11,5 +11,11 @@
   },
   "vars": {
     "BACKEND_URL": "https://sanctionsguard-api.onrender.com"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
   }
 }

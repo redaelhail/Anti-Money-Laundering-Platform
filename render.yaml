@@ -30,4 +30,4 @@ services:
       - key: NVIDIA_API_KEY
         sync: false  # Paste your build.nvidia.com API key in Render dashboard
       - key: NVIDIA_MODEL
-        value: "mistralai/mistral-large-4-1t-a52b"
+        value: "nvidia/nemotron-3.5-super-vl-120b-a12b"
