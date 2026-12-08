@@ -33,6 +33,7 @@ import {
   Eye,
   Compass,
   Link2,
+  UserPlus,
 } from 'lucide-react';
 import EntityProfile from './EntityProfile';
 
@@ -634,6 +635,120 @@ const CartographyDashboard: React.FC = () => {
   const [networkSearch, setNetworkSearch] = useState('');
   const [selectedNode, setSelectedNode] = useState<NetworkNode | null>(null);
 
+  // Map Person to Entity modal state
+  const [showMapPersonModal, setShowMapPersonModal] = useState(false);
+  const [mapPersonSaving, setMapPersonSaving] = useState(false);
+  const [mapPersonError, setMapPersonError] = useState('');
+  const [mapPersonForm, setMapPersonForm] = useState({
+    entity_id: '',
+    role_kind: 'director' as 'director' | 'lbc_contact',
+    full_name: '',
+    position_title: 'Directeur Général',
+    national_id: '',
+    nationality: 'Morocco',
+    is_effective_director: true,
+    is_pep: false,
+    sanctions_screening_status: 'pending',
+    email: '',
+    phone: '',
+    is_primary_contact: true,
+    is_compliance_officer: true,
+  });
+
+  const existingDirectorPeople = useMemo(() => {
+    if (!networkData) return [];
+    return networkData.nodes
+      .filter((n) => n.type === 'director')
+      .map((n) => ({
+        full_name: n.label,
+        national_id: (n as any).national_id || '',
+        nationality: (n as any).nationality || 'Morocco',
+        is_pep: Boolean(n.is_pep),
+      }));
+  }, [networkData]);
+
+  const openMapPersonModal = (preselectedEntityId?: number | null) => {
+    const defaultEntityId =
+      preselectedEntityId ??
+      networkEntityId ??
+      riskData?.entities?.[0]?.id ??
+      '';
+    setMapPersonForm((prev) => ({
+      ...prev,
+      entity_id: defaultEntityId ? String(defaultEntityId) : '',
+    }));
+    setMapPersonError('');
+    setShowMapPersonModal(true);
+  };
+
+  const handleMapPersonSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mapPersonForm.entity_id || !mapPersonForm.full_name.trim()) {
+      setMapPersonError('Please select an entity and enter the person name.');
+      return;
+    }
+    setMapPersonSaving(true);
+    setMapPersonError('');
+    try {
+      const token = localStorage.getItem('access_token');
+      const isDirector = mapPersonForm.role_kind === 'director';
+      const url = isDirector
+        ? `/api/v1/entities/${mapPersonForm.entity_id}/directors`
+        : `/api/v1/entities/${mapPersonForm.entity_id}/lbc-contacts`;
+
+      const body = isDirector
+        ? {
+            full_name: mapPersonForm.full_name.trim(),
+            position_title: mapPersonForm.position_title.trim() || 'Director',
+            national_id: mapPersonForm.national_id.trim() || null,
+            nationality: mapPersonForm.nationality.trim() || null,
+            is_effective_director: mapPersonForm.is_effective_director,
+            is_pep: mapPersonForm.is_pep,
+            sanctions_screening_status: mapPersonForm.sanctions_screening_status,
+            appointment_date: new Date().toISOString(),
+          }
+        : {
+            full_name: mapPersonForm.full_name.trim(),
+            position_title: mapPersonForm.position_title.trim() || 'LBC/FT Contact',
+            email: mapPersonForm.email.trim(),
+            phone: mapPersonForm.phone.trim(),
+            is_primary_contact: mapPersonForm.is_primary_contact,
+            is_compliance_officer: mapPersonForm.is_compliance_officer,
+            appointment_date: new Date().toISOString(),
+          };
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody?.detail || `Failed to map person (HTTP ${res.status})`);
+      }
+
+      setShowMapPersonModal(false);
+      setMapPersonForm((prev) => ({
+        ...prev,
+        full_name: '',
+        national_id: '',
+        email: '',
+        phone: '',
+        is_pep: false,
+      }));
+      await fetchAllCartography();
+      setActiveSubTab('network');
+    } catch (err: any) {
+      setMapPersonError(err.message || 'Failed to map person to entity');
+    } finally {
+      setMapPersonSaving(false);
+    }
+  };
+
   const fetchAllCartography = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -765,14 +880,25 @@ const CartographyDashboard: React.FC = () => {
             relationship network
           </p>
         </div>
-        <button
-          onClick={fetchAllCartography}
-          disabled={loading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 shadow-sm self-start md:self-auto"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh Data
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <button
+            onClick={() => openMapPersonModal()}
+            disabled={!riskData?.entities?.length}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-sky-600 text-white rounded-lg text-sm font-medium hover:bg-sky-700 disabled:opacity-50 shadow-sm"
+            title={!riskData?.entities?.length ? 'Create a supervised entity first in Sanctioned Entities' : 'Link a director or LBC contact to an entity'}
+          >
+            <UserPlus className="w-4 h-4" />
+            Map Person to Entity
+          </button>
+          <button
+            onClick={fetchAllCartography}
+            disabled={loading}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 shadow-sm"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh Data
+          </button>
+        </div>
       </div>
 
       {/* Shared Filter Bar */}
@@ -1951,8 +2077,289 @@ const CartographyDashboard: React.FC = () => {
               </button>
             </div>
             <div className="overflow-y-auto p-4 flex-1">
-              <EntityProfile entityId={profileEntityId} />
+              <EntityProfile
+                entityId={profileEntityId}
+                onEntityUpdated={fetchAllCartography}
+              />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Map Person to Entity Modal */}
+      {showMapPersonModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <UserPlus className="w-4 h-4 text-sky-600" />
+                Map Person to Supervised Entity
+              </div>
+              <button
+                onClick={() => setShowMapPersonModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleMapPersonSubmit} className="p-5 space-y-4">
+              {mapPersonError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-xs">
+                  {mapPersonError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Target Entity *
+                  </label>
+                  <select
+                    required
+                    value={mapPersonForm.entity_id}
+                    onChange={(e) =>
+                      setMapPersonForm({ ...mapPersonForm, entity_id: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">Select entity...</option>
+                    {(riskData?.entities || []).map((ent) => (
+                      <option key={ent.id} value={ent.id}>
+                        {ent.denomination}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Relationship Type *
+                  </label>
+                  <select
+                    value={mapPersonForm.role_kind}
+                    onChange={(e) =>
+                      setMapPersonForm({
+                        ...mapPersonForm,
+                        role_kind: e.target.value as 'director' | 'lbc_contact',
+                        position_title:
+                          e.target.value === 'director'
+                            ? 'Directeur Général'
+                            : 'Responsable Conformité LBC/FT',
+                      })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="director">Director / Executive</option>
+                    <option value="lbc_contact">LBC/FT Compliance Contact</option>
+                  </select>
+                </div>
+              </div>
+
+              {mapPersonForm.role_kind === 'director' && existingDirectorPeople.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-medium text-slate-500 mb-1.5">
+                    Quick-pick existing person (to link as Shared Director):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {existingDirectorPeople.slice(0, 8).map((p, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() =>
+                          setMapPersonForm({
+                            ...mapPersonForm,
+                            full_name: p.full_name,
+                            national_id: p.national_id,
+                            nationality: p.nationality,
+                            is_pep: p.is_pep,
+                          })
+                        }
+                        className="px-2 py-1 text-xs rounded-md bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100"
+                      >
+                        {p.full_name}
+                        {p.is_pep ? ' (PEP)' : ''}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={mapPersonForm.full_name}
+                    onChange={(e) =>
+                      setMapPersonForm({ ...mapPersonForm, full_name: e.target.value })
+                    }
+                    placeholder="e.g., Karim Benjelloun"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Position / Role *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={mapPersonForm.position_title}
+                    onChange={(e) =>
+                      setMapPersonForm({ ...mapPersonForm, position_title: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              {mapPersonForm.role_kind === 'director' ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        National ID / CIN
+                      </label>
+                      <input
+                        type="text"
+                        value={mapPersonForm.national_id}
+                        onChange={(e) =>
+                          setMapPersonForm({ ...mapPersonForm, national_id: e.target.value })
+                        }
+                        placeholder="Optional (matches shared directors)"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Nationality
+                      </label>
+                      <input
+                        type="text"
+                        value={mapPersonForm.nationality}
+                        onChange={(e) =>
+                          setMapPersonForm({ ...mapPersonForm, nationality: e.target.value })
+                        }
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={mapPersonForm.is_effective_director}
+                        onChange={(e) =>
+                          setMapPersonForm({
+                            ...mapPersonForm,
+                            is_effective_director: e.target.checked,
+                          })
+                        }
+                        className="rounded"
+                      />
+                      Effective Director
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={mapPersonForm.is_pep}
+                        onChange={(e) =>
+                          setMapPersonForm({ ...mapPersonForm, is_pep: e.target.checked })
+                        }
+                        className="rounded"
+                      />
+                      Politically Exposed Person (PEP)
+                    </label>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Email *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={mapPersonForm.email}
+                        onChange={(e) =>
+                          setMapPersonForm({ ...mapPersonForm, email: e.target.value })
+                        }
+                        placeholder="contact@entity.ma"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Phone *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={mapPersonForm.phone}
+                        onChange={(e) =>
+                          setMapPersonForm({ ...mapPersonForm, phone: e.target.value })
+                        }
+                        placeholder="+212 5 22 00 00 00"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={mapPersonForm.is_primary_contact}
+                        onChange={(e) =>
+                          setMapPersonForm({
+                            ...mapPersonForm,
+                            is_primary_contact: e.target.checked,
+                          })
+                        }
+                        className="rounded"
+                      />
+                      Primary LBC/FT Contact
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={mapPersonForm.is_compliance_officer}
+                        onChange={(e) =>
+                          setMapPersonForm({
+                            ...mapPersonForm,
+                            is_compliance_officer: e.target.checked,
+                          })
+                        }
+                        className="rounded"
+                      />
+                      Compliance Officer
+                    </label>
+                  </div>
+                </>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowMapPersonModal(false)}
+                  className="px-3.5 py-2 text-sm text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={mapPersonSaving}
+                  className="px-4 py-2 text-sm bg-sky-600 text-white rounded-lg hover:bg-sky-700 disabled:opacity-50 font-medium"
+                >
+                  {mapPersonSaving ? 'Linking...' : 'Link Person to Entity'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

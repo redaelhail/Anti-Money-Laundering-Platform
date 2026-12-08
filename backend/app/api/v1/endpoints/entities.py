@@ -24,9 +24,13 @@ class EntityDirectorCreate(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     national_id: Optional[str] = None
+    nationality: Optional[str] = None
     position_title: str
     is_effective_director: bool = False
-    appointment_date: datetime
+    is_pep: bool = False
+    has_criminal_record: bool = False
+    sanctions_screening_status: str = "pending"
+    appointment_date: Optional[datetime] = None
     email: Optional[str] = None
     phone: Optional[str] = None
     responsibilities: Optional[str] = None
@@ -40,7 +44,7 @@ class EntityLBCContactCreate(BaseModel):
     position_title: str
     is_primary_contact: bool = False
     is_compliance_officer: bool = False
-    appointment_date: datetime
+    appointment_date: Optional[datetime] = None
     responsibilities: Optional[str] = None
 
 class SupervisedEntityCreate(BaseModel):
@@ -461,8 +465,11 @@ async def add_director(
             raise HTTPException(status_code=404, detail="Entity not found")
         
         # Create director
+        payload = director_data.model_dump()
+        if not payload.get("appointment_date"):
+            payload["appointment_date"] = datetime.utcnow()
         director = EntityDirector(
-            **director_data.model_dump(),
+            **payload,
             entity_id=entity_id
         )
         
@@ -477,7 +484,11 @@ async def add_director(
                 "id": director.id,
                 "full_name": director.full_name,
                 "position_title": director.position_title,
+                "national_id": director.national_id,
+                "nationality": director.nationality,
                 "is_effective_director": director.is_effective_director,
+                "is_pep": director.is_pep,
+                "sanctions_screening_status": director.sanctions_screening_status,
                 "appointment_date": director.appointment_date,
                 "is_active": director.is_active
             }
@@ -488,7 +499,25 @@ async def add_director(
     except Exception as e:
         db.rollback()
         logger.error(f"Error adding director to entity {entity_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail="Failed to add director")
+        raise HTTPException(status_code=500, detail=f"Failed to add director: {str(e)}")
+
+@router.delete("/{entity_id}/directors/{director_id}", response_model=Dict[str, Any])
+async def remove_director(
+    entity_id: int,
+    director_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_compliance_officer_or_above)
+) -> Dict[str, Any]:
+    """Remove a director link from an entity"""
+    director = db.query(EntityDirector).filter(
+        EntityDirector.id == director_id,
+        EntityDirector.entity_id == entity_id
+    ).first()
+    if not director:
+        raise HTTPException(status_code=404, detail="Director not found")
+    db.delete(director)
+    db.commit()
+    return {"message": "Director removed successfully", "director_id": director_id}
 
 @router.post("/{entity_id}/lbc-contacts", response_model=Dict[str, Any])
 async def add_lbc_contact(
@@ -507,8 +536,11 @@ async def add_lbc_contact(
             raise HTTPException(status_code=404, detail="Entity not found")
         
         # Create contact
+        payload = contact_data.model_dump()
+        if not payload.get("appointment_date"):
+            payload["appointment_date"] = datetime.utcnow()
         contact = EntityLBCContact(
-            **contact_data.model_dump(),
+            **payload,
             entity_id=entity_id
         )
         
@@ -527,7 +559,25 @@ async def add_lbc_contact(
     except Exception as e:
         db.rollback()
         logger.error(f"Error adding LBC contact to entity {entity_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail="Failed to add LBC contact")
+        raise HTTPException(status_code=500, detail=f"Failed to add LBC contact: {str(e)}")
+
+@router.delete("/{entity_id}/lbc-contacts/{contact_id}", response_model=Dict[str, Any])
+async def remove_lbc_contact(
+    entity_id: int,
+    contact_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_compliance_officer_or_above)
+) -> Dict[str, Any]:
+    """Remove an LBC/FT contact link from an entity"""
+    contact = db.query(EntityLBCContact).filter(
+        EntityLBCContact.id == contact_id,
+        EntityLBCContact.entity_id == entity_id
+    ).first()
+    if not contact:
+        raise HTTPException(status_code=404, detail="LBC contact not found")
+    db.delete(contact)
+    db.commit()
+    return {"message": "LBC contact removed successfully", "contact_id": contact_id}
 
 @router.get("/statistics/overview")
 async def get_entities_statistics(
@@ -598,7 +648,11 @@ def _build_entity_detail_response(entity: SupervisedEntity, db: Session) -> Dict
             "id": director.id,
             "full_name": director.full_name,
             "position_title": director.position_title,
+            "national_id": director.national_id,
+            "nationality": director.nationality,
             "is_effective_director": director.is_effective_director,
+            "is_pep": bool(director.is_pep),
+            "sanctions_screening_status": director.sanctions_screening_status,
             "appointment_date": director.appointment_date,
             "is_active": director.is_active,
             "tenure_years": director.tenure_years,

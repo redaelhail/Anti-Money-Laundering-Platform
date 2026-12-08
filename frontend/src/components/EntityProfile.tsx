@@ -11,11 +11,15 @@ import {
   CheckCircle,
   Clock,
   MapPin,
-  FileText
+  FileText,
+  Plus,
+  Trash2,
+  X
 } from 'lucide-react';
 
 interface EntityProfileProps {
   entityId: number;
+  onEntityUpdated?: () => void;
 }
 
 interface SupervisedEntity {
@@ -46,10 +50,15 @@ interface EntityDirector {
   id: number;
   full_name: string;
   position_title: string;
+  national_id?: string;
+  nationality?: string;
   is_effective_director: boolean;
+  is_pep?: boolean;
+  sanctions_screening_status?: string;
   appointment_date: string;
   is_active: boolean;
   tenure_years: number;
+  risk_flags?: string[];
 }
 
 interface EntityLBCContact {
@@ -65,11 +74,168 @@ interface EntityLBCContact {
 }
 
 
-const EntityProfile: React.FC<EntityProfileProps> = ({ entityId }) => {
+const EntityProfile: React.FC<EntityProfileProps> = ({ entityId, onEntityUpdated }) => {
   const [entity, setEntity] = useState<SupervisedEntity | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [savingPerson, setSavingPerson] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
+
+  const [showAddDirector, setShowAddDirector] = useState(false);
+  const [directorForm, setDirectorForm] = useState({
+    full_name: '',
+    position_title: '',
+    national_id: '',
+    nationality: 'Morocco',
+    appointment_date: new Date().toISOString().split('T')[0],
+    is_effective_director: true,
+    is_pep: false,
+    sanctions_screening_status: 'pending',
+  });
+
+  const [showAddContact, setShowAddContact] = useState(false);
+  const [contactForm, setContactForm] = useState({
+    full_name: '',
+    position_title: 'Responsable Conformité LBC/FT',
+    email: '',
+    phone: '',
+    is_primary_contact: true,
+    is_compliance_officer: true,
+  });
+
+  const handleAddDirector = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directorForm.full_name.trim() || !directorForm.position_title.trim()) return;
+    setSavingPerson(true);
+    setActionError(null);
+    try {
+      const token = localStorage.getItem('access_token');
+      const res = await fetch(`/api/v1/entities/${entityId}/directors`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          full_name: directorForm.full_name.trim(),
+          position_title: directorForm.position_title.trim(),
+          national_id: directorForm.national_id.trim() || null,
+          nationality: directorForm.nationality.trim() || null,
+          appointment_date: directorForm.appointment_date
+            ? new Date(directorForm.appointment_date).toISOString()
+            : new Date().toISOString(),
+          is_effective_director: directorForm.is_effective_director,
+          is_pep: directorForm.is_pep,
+          sanctions_screening_status: directorForm.sanctions_screening_status,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.detail || `Failed to map director (HTTP ${res.status})`);
+      }
+      setShowAddDirector(false);
+      setDirectorForm({
+        full_name: '',
+        position_title: '',
+        national_id: '',
+        nationality: 'Morocco',
+        appointment_date: new Date().toISOString().split('T')[0],
+        is_effective_director: true,
+        is_pep: false,
+        sanctions_screening_status: 'pending',
+      });
+      await fetchEntityDetails();
+      onEntityUpdated?.();
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to add director');
+    } finally {
+      setSavingPerson(false);
+    }
+  };
+
+  const handleRemoveDirector = async (directorId: number) => {
+    setActionError(null);
+    try {
+      const token = localStorage.getItem('access_token');
+      const res = await fetch(`/api/v1/entities/${entityId}/directors/${directorId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.detail || `Failed to remove director (HTTP ${res.status})`);
+      }
+      await fetchEntityDetails();
+      onEntityUpdated?.();
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to remove director');
+    }
+  };
+
+  const handleAddContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contactForm.full_name.trim() || !contactForm.email.trim() || !contactForm.phone.trim()) return;
+    setSavingPerson(true);
+    setActionError(null);
+    try {
+      const token = localStorage.getItem('access_token');
+      const res = await fetch(`/api/v1/entities/${entityId}/lbc-contacts`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          full_name: contactForm.full_name.trim(),
+          position_title: contactForm.position_title.trim() || 'LBC/FT Contact',
+          email: contactForm.email.trim(),
+          phone: contactForm.phone.trim(),
+          is_primary_contact: contactForm.is_primary_contact,
+          is_compliance_officer: contactForm.is_compliance_officer,
+          appointment_date: new Date().toISOString(),
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.detail || `Failed to map LBC contact (HTTP ${res.status})`);
+      }
+      setShowAddContact(false);
+      setContactForm({
+        full_name: '',
+        position_title: 'Responsable Conformité LBC/FT',
+        email: '',
+        phone: '',
+        is_primary_contact: true,
+        is_compliance_officer: true,
+      });
+      await fetchEntityDetails();
+      onEntityUpdated?.();
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to add LBC contact');
+    } finally {
+      setSavingPerson(false);
+    }
+  };
+
+  const handleRemoveContact = async (contactId: number) => {
+    setActionError(null);
+    try {
+      const token = localStorage.getItem('access_token');
+      const res = await fetch(`/api/v1/entities/${entityId}/lbc-contacts/${contactId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.detail || `Failed to remove LBC contact (HTTP ${res.status})`);
+      }
+      await fetchEntityDetails();
+      onEntityUpdated?.();
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to remove LBC contact');
+    }
+  };
 
   useEffect(() => {
     fetchEntityDetails();
@@ -345,31 +511,208 @@ const EntityProfile: React.FC<EntityProfileProps> = ({ entityId }) => {
           {/* Directors Tab */}
           {activeTab === 'directors' && (
             <div className="space-y-4">
-              <h3 className="text-lg font-medium text-gray-900 mb-4 flex items-center">
-                <Users className="h-5 w-5 mr-2" />
-                Dirigeants ({entity.directors.length})
-              </h3>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-medium text-gray-900 flex items-center">
+                  <Users className="h-5 w-5 mr-2" />
+                  Dirigeants ({entity.directors.length})
+                </h3>
+                <button
+                  onClick={() => {
+                    setShowAddDirector((prev) => !prev);
+                    setActionError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 text-white text-sm font-medium rounded-lg hover:bg-sky-700"
+                >
+                  {showAddDirector ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                  {showAddDirector ? 'Cancel' : 'Map Person / Director'}
+                </button>
+              </div>
+
+              {actionError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">
+                  {actionError}
+                </div>
+              )}
+
+              {showAddDirector && (
+                <form
+                  onSubmit={handleAddDirector}
+                  className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3"
+                >
+                  <div className="text-sm font-semibold text-slate-800">
+                    Link a Director / Key Person to {entity.denomination}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Full Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={directorForm.full_name}
+                        onChange={(e) =>
+                          setDirectorForm({ ...directorForm, full_name: e.target.value })
+                        }
+                        placeholder="e.g., Karim Benjelloun"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Position / Role *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={directorForm.position_title}
+                        onChange={(e) =>
+                          setDirectorForm({ ...directorForm, position_title: e.target.value })
+                        }
+                        placeholder="e.g., Directeur Général, Administrateur"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        National ID / CIN (links shared directors)
+                      </label>
+                      <input
+                        type="text"
+                        value={directorForm.national_id}
+                        onChange={(e) =>
+                          setDirectorForm({ ...directorForm, national_id: e.target.value })
+                        }
+                        placeholder="e.g., BE123456"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Nationality
+                      </label>
+                      <input
+                        type="text"
+                        value={directorForm.nationality}
+                        onChange={(e) =>
+                          setDirectorForm({ ...directorForm, nationality: e.target.value })
+                        }
+                        placeholder="e.g., Morocco"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Appointment Date
+                      </label>
+                      <input
+                        type="date"
+                        value={directorForm.appointment_date}
+                        onChange={(e) =>
+                          setDirectorForm({ ...directorForm, appointment_date: e.target.value })
+                        }
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Sanctions Screening Status
+                      </label>
+                      <select
+                        value={directorForm.sanctions_screening_status}
+                        onChange={(e) =>
+                          setDirectorForm({
+                            ...directorForm,
+                            sanctions_screening_status: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="clear">Clear</option>
+                        <option value="flagged">Flagged</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 pt-1">
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={directorForm.is_effective_director}
+                        onChange={(e) =>
+                          setDirectorForm({
+                            ...directorForm,
+                            is_effective_director: e.target.checked,
+                          })
+                        }
+                        className="rounded"
+                      />
+                      Dirigeant effectif (Effective Director)
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={directorForm.is_pep}
+                        onChange={(e) =>
+                          setDirectorForm({ ...directorForm, is_pep: e.target.checked })
+                        }
+                        className="rounded"
+                      />
+                      Politically Exposed Person (PEP)
+                    </label>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddDirector(false)}
+                      className="px-3 py-1.5 text-sm text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-100"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingPerson}
+                      className="px-4 py-1.5 text-sm bg-sky-600 text-white rounded-lg hover:bg-sky-700 disabled:opacity-50 font-medium"
+                    >
+                      {savingPerson ? 'Saving...' : 'Save Director'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
               {entity.directors.length > 0 ? (
                 <div className="space-y-4">
                   {entity.directors.map((director) => (
                     <div key={director.id} className="border border-gray-200 rounded-lg p-4">
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
-                          <div className="flex items-center space-x-3">
+                          <div className="flex flex-wrap items-center gap-2">
                             <h4 className="text-lg font-medium text-gray-900">{director.full_name}</h4>
                             {director.is_effective_director && (
-                              <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-blue-100 text-blue-800">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800">
                                 Dirigeant effectif
                               </span>
                             )}
+                            {director.is_pep && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-800">
+                                PEP
+                              </span>
+                            )}
+                            {director.sanctions_screening_status === 'flagged' && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-red-600 text-white">
+                                Sanctions Flagged
+                              </span>
+                            )}
                             {!director.is_active && (
-                              <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-gray-100 text-gray-800">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-800">
                                 Inactif
                               </span>
                             )}
                           </div>
                           <p className="text-gray-600 mt-1">{director.position_title}</p>
-                          <div className="flex items-center space-x-4 mt-2 text-sm text-gray-500">
+                          <div className="flex flex-wrap items-center gap-4 mt-2 text-sm text-gray-500">
+                            {director.national_id && <span>CIN: {director.national_id}</span>}
+                            {director.nationality && <span>{director.nationality}</span>}
                             <span className="flex items-center">
                               <Calendar className="h-4 w-4 mr-1" />
                               Nommé le {formatDate(director.appointment_date)}
@@ -380,6 +723,13 @@ const EntityProfile: React.FC<EntityProfileProps> = ({ entityId }) => {
                             </span>
                           </div>
                         </div>
+                        <button
+                          onClick={() => handleRemoveDirector(director.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded"
+                          title="Remove director"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -396,10 +746,144 @@ const EntityProfile: React.FC<EntityProfileProps> = ({ entityId }) => {
           {/* Contacts Tab */}
           {activeTab === 'contacts' && (
             <div className="space-y-4">
-              <h3 className="text-lg font-medium text-gray-900 mb-4 flex items-center">
-                <Mail className="h-5 w-5 mr-2" />
-                Contacts LBC/FT ({entity.lbc_contacts.length})
-              </h3>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-medium text-gray-900 flex items-center">
+                  <Mail className="h-5 w-5 mr-2" />
+                  Contacts LBC/FT ({entity.lbc_contacts.length})
+                </h3>
+                <button
+                  onClick={() => {
+                    setShowAddContact((prev) => !prev);
+                    setActionError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700"
+                >
+                  {showAddContact ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                  {showAddContact ? 'Cancel' : 'Add LBC/FT Contact'}
+                </button>
+              </div>
+
+              {actionError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">
+                  {actionError}
+                </div>
+              )}
+
+              {showAddContact && (
+                <form
+                  onSubmit={handleAddContact}
+                  className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3"
+                >
+                  <div className="text-sm font-semibold text-slate-800">
+                    Link an LBC/FT Contact to {entity.denomination}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Full Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={contactForm.full_name}
+                        onChange={(e) =>
+                          setContactForm({ ...contactForm, full_name: e.target.value })
+                        }
+                        placeholder="e.g., Salma Berrada"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Position / Title *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={contactForm.position_title}
+                        onChange={(e) =>
+                          setContactForm({ ...contactForm, position_title: e.target.value })
+                        }
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Email *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={contactForm.email}
+                        onChange={(e) =>
+                          setContactForm({ ...contactForm, email: e.target.value })
+                        }
+                        placeholder="compliance@company.ma"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Phone *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={contactForm.phone}
+                        onChange={(e) =>
+                          setContactForm({ ...contactForm, phone: e.target.value })
+                        }
+                        placeholder="+212 5 22 00 00 00"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 pt-1">
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={contactForm.is_primary_contact}
+                        onChange={(e) =>
+                          setContactForm({ ...contactForm, is_primary_contact: e.target.checked })
+                        }
+                        className="rounded"
+                      />
+                      Primary LBC/FT Contact
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={contactForm.is_compliance_officer}
+                        onChange={(e) =>
+                          setContactForm({
+                            ...contactForm,
+                            is_compliance_officer: e.target.checked,
+                          })
+                        }
+                        className="rounded"
+                      />
+                      Compliance Officer
+                    </label>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddContact(false)}
+                      className="px-3 py-1.5 text-sm text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-100"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingPerson}
+                      className="px-4 py-1.5 text-sm bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50 font-medium"
+                    >
+                      {savingPerson ? 'Saving...' : 'Save Contact'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
               {entity.lbc_contacts.length > 0 ? (
                 <div className="space-y-4">
                   {entity.lbc_contacts.map((contact) => (
@@ -451,6 +935,13 @@ const EntityProfile: React.FC<EntityProfileProps> = ({ entityId }) => {
                             </span>
                           </div>
                         </div>
+                        <button
+                          onClick={() => handleRemoveContact(contact.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded"
+                          title="Remove contact"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
                   ))}
