@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
-import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Briefcase, Sparkles, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Search, User, Building, AlertCircle, CheckCircle, Loader2, History, FileText, Globe, Calendar, Download, Eye, Plus, Edit, Trash2, Save, X, MessageSquare, Star, Filter, TrendingUp, BarChart3, Activity, Clock, Shield, UserIcon, Settings, Users, UserX, UserCheck, Key, Building2, Target, Upload, ChevronRight, BookOpen, Briefcase, Sparkles, LogOut, PanelLeftClose, PanelLeftOpen, Compass } from 'lucide-react';
 import AtlasSonarLogo from './components/AtlasSonarLogo';
 import EntityManagement from './components/EntityManagement';
 import BatchUpload from './components/BatchUpload';
@@ -10,6 +10,7 @@ import MonitoredEntities from './components/MonitoredEntities';
 import AlertsDashboard from './components/AlertsDashboard';
 import ControlMissions from './components/ControlMissions';
 import AIInvestigatorChat from './components/AIInvestigatorChat';
+import CartographyDashboard from './components/CartographyDashboard';
 
 // Authentication Login Component
 const LoginForm = () => {
@@ -116,7 +117,7 @@ const SearchInput = React.memo(({
   placeholder = "Enter name, company, or ID (fuzzy matching enabled)...",
   onSearch,
   disabled
-}) => {
+}: any) => {
   const [localValue, setLocalValue] = useState('');
 
   const handleChange = (e) => {
@@ -146,7 +147,7 @@ const SearchInput = React.memo(({
 });
 
 // Isolated textarea component to prevent cursor jumping
-const NotesTextarea = memo(({ initialValue, onSave, onCancel, entityId }) => {
+const NotesTextarea = memo(({ initialValue, onSave, onCancel, entityId }: any) => {
   const [localValue, setLocalValue] = useState(initialValue || '');
   const textareaRef = useRef(null);
 
@@ -1184,12 +1185,12 @@ const MainApp = () => {
       const requestBody = isAiMode
         ? {
           query: query,
-          dataset: searchFilters.dataset || 'default',
+          dataset: (searchFilters as any).dataset || 'default',
           limit: searchFilters.limit || 10,
         }
         : {
           query: query,
-          dataset: searchFilters.dataset || 'default',
+          dataset: (searchFilters as any).dataset || 'default',
           limit: searchFilters.limit,  // Use user-selected limit
           // Client-side display flags (not sent to OpenSanctions API)
           fuzzy: true,  // For UI display only
@@ -1467,7 +1468,7 @@ const MainApp = () => {
     return Object.entries(datasetCounts)
       .map(([dataset, count]) => ({
         dataset,
-        count,
+        count: Number(count),
         displayName: getDatasetDisplayName(dataset),
         category: getDatasetCategory(dataset)
       }))
@@ -3423,7 +3424,7 @@ const MainApp = () => {
                                 value={newNote.text}
                                 onChange={(e) => setNewNote({ ...newNote, text: e.target.value })}
                                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                                rows="3"
+                                rows={3}
                                 placeholder="Add your analysis, observations, or decision..."
                                 autoFocus
                                 onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
@@ -4322,7 +4323,7 @@ const MainApp = () => {
                               value={newNote.text}
                               onChange={(e) => setNewNote({ ...newNote, text: e.target.value })}
                               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                              rows="3"
+                              rows={3}
                               placeholder="Add your analysis or observation..."
                               autoFocus
                               onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
@@ -4872,7 +4873,7 @@ const MainApp = () => {
   });
 
   // Create User Form Component (Memoized to prevent re-renders)
-  const CreateUserFormComponent = memo(({ newUser, updateNewUserField, onSubmit, onCancel }) => (
+  const CreateUserFormComponent = memo(({ newUser, updateNewUserField, onSubmit, onCancel }: any) => (
     <div className="mb-6 p-4 border border-gray-200 rounded-lg bg-gray-50">
       <h3 className="text-md font-medium text-gray-900 mb-3">Create New User</h3>
       <form onSubmit={onSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -5663,7 +5664,7 @@ const MainApp = () => {
   };
 
   // Edit User Form Component (Memoized to prevent re-renders)
-  const EditUserForm = memo(({ user, onSave, onCancel }) => {
+  const EditUserForm = memo(({ user, onSave, onCancel }: any) => {
     const [formData, setFormData] = useState({
       full_name: user.full_name || '',
       email: user.email || '',
@@ -6154,7 +6155,7 @@ const MainApp = () => {
                     value={passwordForm.new_password}
                     onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
-                    minLength="6"
+                    minLength={6}
                     required
                   />
                 </div>
@@ -6165,7 +6166,7 @@ const MainApp = () => {
                     value={passwordForm.confirm_password}
                     onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
-                    minLength="6"
+                    minLength={6}
                     required
                   />
                 </div>
@@ -6262,6 +6263,7 @@ const MainApp = () => {
     { id: 'investigator', label: 'AI Investigator', icon: Sparkles },
     { id: 'search', label: 'Sanctions & PEP', icon: Search },
     { id: 'continuous', label: 'Continuous Screening', icon: Activity },
+    { id: 'cartography', label: 'Cartography', icon: Compass },
     { id: 'batch', label: 'Batch Upload', icon: Upload },
     { id: 'entities', label: 'Sanctioned Entities', icon: Building2 },
     { id: 'history', label: 'Search History', icon: History },
@@ -6407,6 +6409,7 @@ const MainApp = () => {
           )}
           {activeTab === 'search' && <SearchView />}
           {activeTab === 'continuous' && <ContinuousScreeningView />}
+          {activeTab === 'cartography' && <CartographyDashboard />}
           {activeTab === 'batch' && <BatchUpload />}
           {activeTab === 'entities' && <EntityManagement isAdmin={isAdmin} />}
           {activeTab === 'history' && <HistoryView />}

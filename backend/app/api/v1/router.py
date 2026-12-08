@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1.endpoints import search, health, auth, entities, risk_scoring, search_history, audit, reports, collaboration, data_sources, documentation, watchlists, control_missions, agent_chat
+from app.api.v1.endpoints import search, health, auth, entities, risk_scoring, search_history, audit, reports, collaboration, data_sources, documentation, watchlists, control_missions, agent_chat, cartography
 
 api_router = APIRouter()
 api_router.include_router(health.router, prefix="/health", tags=["health"])
@@ -26,3 +26,6 @@ api_router.include_router(watchlists.router, prefix="/monitoring", tags=["contin
 
 # Control Missions Management
 api_router.include_router(control_missions.router, prefix="/control-missions", tags=["control_missions"])
+
+# LBC/FT Cartography (Risk Matrix, Geographic Map, Entity Network)
+api_router.include_router(cartography.router, prefix="/cartography", tags=["cartography"])

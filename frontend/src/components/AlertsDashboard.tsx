@@ -1,8 +1,26 @@
-import React, { useState, useEffect } from 'react';
-import { AlertTriangle, CheckCircle, Eye, Clock, Filter, Search, RefreshCw, Download, Star, MessageSquare } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle,
+  Eye,
+  Clock,
+  Search,
+  RefreshCw,
+  Download,
+  Play,
+  Activity,
+  ShieldAlert,
+  Database,
+  Server,
+  TrendingUp,
+  FileWarning,
+  CalendarClock,
+} from 'lucide-react';
 
 interface Alert {
   id: number;
+  watchlist_id?: number;
+  monitored_entity_id?: number;
   alert_type: 'new_match' | 'score_increase' | 'status_change' | 'data_update';
   severity: 'low' | 'medium' | 'high' | 'critical';
   status: 'new' | 'reviewed' | 'acknowledged' | 'dismissed' | 'escalated';
@@ -20,6 +38,55 @@ interface Alert {
   review_notes?: string;
   action_taken?: string;
   email_sent: boolean;
+  alert_category?: 'sanctions' | 'compliance_drift';
+  supervised_entity_id?: number | null;
+  drift_type?: string | null;
+  sanctions_data?: Record<string, any> | null;
+}
+
+interface MonitoringOverview {
+  active_watchlists: number;
+  total_watchlists: number;
+  monitored_entities_count: number;
+  supervised_entities_count: number;
+  open_alerts_total: number;
+  open_alerts_by_severity: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+  };
+  open_alerts_by_category: {
+    sanctions: number;
+    compliance_drift: number;
+  };
+  compliance_drift_summary: {
+    overdue_inspections: number;
+    outdated_policy_or_training: number;
+    risk_escalations: number;
+  };
+  last_run_at: string | null;
+  scheduler: {
+    mode: string;
+    status: string;
+    lightweight_mode: boolean;
+    is_running_cycle: boolean;
+    interval_minutes: number;
+    last_run_at: string | null;
+    next_run_at: string | null;
+  };
+}
+
+interface DetailedHealth {
+  status: string;
+  mode: string;
+  checked_at: string;
+  components: {
+    postgresql: { status: string; latency_ms?: number | null; dialect?: string };
+    redis: { status: string; latency_ms?: number | null; configured?: boolean };
+    opensanctions: { status: string; latency_ms?: number | null; local_records_loaded?: number };
+    scheduler: { status: string; mode: string; healthy?: boolean; interval_minutes?: number };
+  };
 }
 
 interface AlertsDashboardProps {
@@ -28,58 +95,128 @@ interface AlertsDashboardProps {
 
 const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [overview, setOverview] = useState<MonitoringOverview | null>(null);
+  const [health, setHealth] = useState<DetailedHealth | null>(null);
   const [loading, setLoading] = useState(true);
+  const [runningScreening, setRunningScreening] = useState(false);
+  const [runFeedback, setRunFeedback] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
   const [filters, setFilters] = useState({
     status: '',
     severity: '',
-    search: ''
+    category: '',
+    search: '',
   });
   const [reviewForm, setReviewForm] = useState({
     status: '' as Alert['status'],
     review_notes: '',
-    action_taken: ''
+    action_taken: '',
   });
 
-  useEffect(() => {
-    fetchAlerts();
-  }, [watchlistId, filters]);
+  const fetchOverviewAndHealth = useCallback(async () => {
+    const token = localStorage.getItem('access_token');
+    try {
+      const [ovRes, healthRes] = await Promise.all([
+        fetch('/api/v1/monitoring/overview', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        fetch('/api/v1/health/detailed'),
+      ]);
+      if (ovRes.ok) {
+        setOverview(await ovRes.json());
+      }
+      if (healthRes.ok) {
+        setHealth(await healthRes.json());
+      }
+    } catch (err) {
+      console.error('Error fetching monitoring status:', err);
+    }
+  }, []);
 
-  const fetchAlerts = async () => {
+  const fetchAlerts = useCallback(async () => {
     try {
       const token = localStorage.getItem('access_token');
       const params = new URLSearchParams();
-      
+
       if (filters.status) params.append('status', filters.status);
       if (filters.severity) params.append('severity', filters.severity);
+      if (filters.category) params.append('category', filters.category);
       if (watchlistId) params.append('watchlist_id', watchlistId.toString());
-      
+
       const response = await fetch(`/api/v1/monitoring/alerts?${params}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
 
       if (!response.ok) throw new Error('Failed to fetch alerts');
 
-      const data = await response.json();
-      
-      // Filter by search term on frontend
+      const data: Alert[] = await response.json();
+
       let filteredData = data;
       if (filters.search) {
         const searchLower = filters.search.toLowerCase();
-        filteredData = data.filter((alert: Alert) =>
-          alert.title.toLowerCase().includes(searchLower) ||
-          alert.matched_entity_name.toLowerCase().includes(searchLower) ||
-          alert.description?.toLowerCase().includes(searchLower)
+        filteredData = data.filter(
+          (alert) =>
+            alert.title.toLowerCase().includes(searchLower) ||
+            alert.matched_entity_name.toLowerCase().includes(searchLower) ||
+            alert.description?.toLowerCase().includes(searchLower) ||
+            alert.list_type?.toLowerCase().includes(searchLower)
         );
       }
-      
+
       setAlerts(filteredData);
+      setError('');
     } catch (err) {
       setError('Failed to load alerts');
       console.error('Error fetching alerts:', err);
     } finally {
       setLoading(false);
+    }
+  }, [watchlistId, filters]);
+
+  useEffect(() => {
+    fetchAlerts();
+  }, [fetchAlerts]);
+
+  useEffect(() => {
+    fetchOverviewAndHealth();
+  }, [fetchOverviewAndHealth]);
+
+  const handleRunScreeningNow = async () => {
+    setRunningScreening(true);
+    setRunFeedback(null);
+    setError('');
+    try {
+      const token = localStorage.getItem('access_token');
+      const response = await fetch('/api/v1/monitoring/run-now', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          watchlist_id: watchlistId || null,
+          include_compliance_drift: true,
+          force: true,
+        }),
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.detail || 'Screening run failed');
+      }
+
+      const res = await response.json();
+      setRunFeedback(
+        `Screening completed: ${res.watchlists_processed} watchlist(s), ${res.entities_checked} monitored entity(ies), ` +
+          `${res.compliance_entities_evaluated} supervised entity(ies) evaluated — ` +
+          `${res.sanctions_alerts_generated} sanctions alert(s) & ${res.compliance_alerts_generated} compliance drift alert(s) generated.`
+      );
+      await Promise.all([fetchAlerts(), fetchOverviewAndHealth()]);
+    } catch (err: any) {
+      setError(err.message || 'Failed to run screening');
+    } finally {
+      setRunningScreening(false);
     }
   };
 
@@ -89,25 +226,23 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
       const response = await fetch(`/api/v1/monitoring/alerts/${alertId}`, {
         method: 'PUT',
         headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
         },
-        body: JSON.stringify(updates)
+        body: JSON.stringify(updates),
       });
 
       if (!response.ok) throw new Error('Failed to update alert');
 
       const updatedAlert = await response.json();
-      setAlerts(alerts.map(a => a.id === alertId ? updatedAlert : a));
+      setAlerts((prev) => prev.map((a) => (a.id === alertId ? updatedAlert : a)));
       setSelectedAlert(updatedAlert);
-      
-      // Reset review form
       setReviewForm({
         status: '' as Alert['status'],
         review_notes: '',
-        action_taken: ''
+        action_taken: '',
       });
-      
+      fetchOverviewAndHealth();
     } catch (err) {
       setError('Failed to update alert');
       console.error('Error updating alert:', err);
@@ -146,6 +281,20 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
     }
   };
 
+  const getHealthBadge = (status?: string) => {
+    if (!status) return 'bg-slate-100 text-slate-600';
+    if (status === 'healthy' || status === 'running' || status === 'celery_configured') {
+      return 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+    }
+    if (status === 'disabled_lightweight' || status === 'not_configured' || status === 'manual_only') {
+      return 'bg-sky-50 text-sky-700 border border-sky-200';
+    }
+    if (status.includes('degraded')) {
+      return 'bg-amber-50 text-amber-700 border border-amber-200';
+    }
+    return 'bg-red-50 text-red-700 border border-red-200';
+  };
+
   const getSeverityIcon = (severity: string) => {
     switch (severity) {
       case 'critical':
@@ -161,42 +310,49 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
     }
   };
 
-  const formatDate = (dateString: string) => {
+  const isComplianceAlert = (alert: Alert) =>
+    alert.alert_category === 'compliance_drift' || alert.data_source === 'compliance_drift';
+
+  const formatDate = (dateString?: string | null) => {
+    if (!dateString) return 'Never';
     const date = new Date(dateString);
     return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
   };
 
-  const getTimeAgo = (dateString: string) => {
+  const getTimeAgo = (dateString?: string | null) => {
+    if (!dateString) return 'Never';
     const date = new Date(dateString);
     const now = new Date();
-    const diffHours = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60));
-    
-    if (diffHours < 1) return 'Just now';
+    const diffMins = Math.floor((now.getTime() - date.getTime()) / (1000 * 60));
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    const diffHours = Math.floor(diffMins / 60);
     if (diffHours < 24) return `${diffHours}h ago`;
     return `${Math.floor(diffHours / 24)}d ago`;
   };
 
   const handleReviewAlert = async () => {
     if (!selectedAlert || !reviewForm.status) return;
-    
     await updateAlert(selectedAlert.id, reviewForm);
   };
 
   const exportAlerts = () => {
     const csvContent = [
-      ['ID', 'Title', 'Entity', 'Match', 'Score', 'Severity', 'Status', 'Source', 'Triggered At'],
-      ...alerts.map(alert => [
+      ['ID', 'Category', 'Title', 'Entity', 'Score', 'Severity', 'Status', 'Source', 'Triggered At'],
+      ...alerts.map((alert) => [
         alert.id,
-        alert.title,
-        alert.matched_entity_name,
-        alert.matched_entity_name,
+        isComplianceAlert(alert) ? 'compliance_drift' : 'sanctions',
+        `"${(alert.title || '').replace(/"/g, '""')}"`,
+        `"${(alert.matched_entity_name || '').replace(/"/g, '""')}"`,
         alert.match_score,
         alert.severity,
         alert.status,
         alert.data_source || '',
-        alert.triggered_at
-      ])
-    ].map(row => row.join(',')).join('\n');
+        alert.triggered_at,
+      ]),
+    ]
+      .map((row) => row.join(','))
+      .join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
@@ -207,139 +363,308 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
     window.URL.revokeObjectURL(url);
   };
 
-  const getAlertsSummary = () => {
-    const summary = {
-      total: alerts.length,
-      new: alerts.filter(a => a.status === 'new').length,
-      critical: alerts.filter(a => a.severity === 'critical').length,
-      high: alerts.filter(a => a.severity === 'high').length,
-      pending: alerts.filter(a => ['new', 'reviewed'].includes(a.status)).length
-    };
-    return summary;
+  const summary = {
+    total: alerts.length,
+    sanctions: alerts.filter((a) => !isComplianceAlert(a)).length,
+    complianceDrift: alerts.filter((a) => isComplianceAlert(a)).length,
+    critical: alerts.filter((a) => a.severity === 'critical').length,
+    pending: alerts.filter((a) => ['new', 'reviewed', 'escalated'].includes(a.status)).length,
   };
-
-  const summary = getAlertsSummary();
 
   if (loading) {
     return (
       <div className="p-6">
-        <div className="flex items-center justify-center">
-          <RefreshCw className="w-6 h-6 animate-spin mr-2" />
-          <span>Loading alerts...</span>
+        <div className="flex items-center justify-center py-12 text-slate-600">
+          <RefreshCw className="w-5 h-5 animate-spin mr-2" />
+          <span>Loading monitoring &amp; alerts...</span>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
+    <div className="p-6 space-y-6">
+      {/* Header + Actions */}
+      <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-bold">Alerts Dashboard</h2>
-          <p className="text-gray-600">Monitor and manage screening alerts</p>
+          <h2 className="text-2xl font-bold text-slate-900">Monitoring &amp; Alerts Dashboard</h2>
+          <p className="text-slate-600 text-sm">
+            Continuous sanctions screening, ACAPS compliance drift alerts, and live scheduler telemetry
+          </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
-            onClick={fetchAlerts}
-            className="bg-blue-500 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-blue-600"
+            onClick={handleRunScreeningNow}
+            disabled={runningScreening}
+            className="bg-sky-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-sky-700 disabled:opacity-60 font-medium text-sm shadow-sm transition-colors"
+          >
+            {runningScreening ? (
+              <RefreshCw className="w-4 h-4 animate-spin" />
+            ) : (
+              <Play className="w-4 h-4" />
+            )}
+            {runningScreening ? 'Running Screening...' : 'Run Screening Now'}
+          </button>
+          <button
+            onClick={() => {
+              fetchAlerts();
+              fetchOverviewAndHealth();
+            }}
+            className="bg-white border border-slate-200 text-slate-700 px-3.5 py-2 rounded-lg flex items-center gap-2 hover:bg-slate-50 text-sm font-medium"
           >
             <RefreshCw className="w-4 h-4" />
             Refresh
           </button>
           <button
             onClick={exportAlerts}
-            className="bg-green-500 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-green-600"
+            className="bg-emerald-600 text-white px-3.5 py-2 rounded-lg flex items-center gap-2 hover:bg-emerald-700 text-sm font-medium"
           >
             <Download className="w-4 h-4" />
-            Export
+            Export CSV
           </button>
         </div>
       </div>
 
+      {/* Live Scheduler & System Health Strip */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="p-2 rounded-lg bg-sky-50 text-sky-600">
+              <Activity className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-slate-900">Screening Scheduler</span>
+                <span
+                  className={`px-2 py-0.5 text-xs font-medium rounded-full ${getHealthBadge(
+                    overview?.scheduler?.status || health?.components?.scheduler?.status
+                  )}`}
+                >
+                  {(overview?.scheduler?.status || 'idle').replace(/_/g, ' ').toUpperCase()}
+                </span>
+                <span className="text-xs text-slate-500">
+                  Mode: <strong>{overview?.scheduler?.mode || health?.mode || 'standard'}</strong>
+                  {overview?.scheduler?.interval_minutes
+                    ? ` (every ${overview.scheduler.interval_minutes}m)`
+                    : ''}
+                </span>
+              </div>
+              <div className="text-xs text-slate-500 mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                <span>
+                  Last run:{' '}
+                  <strong className="text-slate-700">{getTimeAgo(overview?.last_run_at)}</strong>
+                </span>
+                {overview?.scheduler?.next_run_at && (
+                  <span>
+                    Next run:{' '}
+                    <strong className="text-slate-700">
+                      {formatDate(overview.scheduler.next_run_at)}
+                    </strong>
+                  </span>
+                )}
+                <span>
+                  Watchlists:{' '}
+                  <strong className="text-slate-700">
+                    {overview?.active_watchlists ?? 0} active
+                  </strong>
+                </span>
+                <span>
+                  Monitored:{' '}
+                  <strong className="text-slate-700">
+                    {overview?.monitored_entities_count ?? 0}
+                  </strong>{' '}
+                  | Supervised:{' '}
+                  <strong className="text-slate-700">
+                    {overview?.supervised_entities_count ?? 0}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Operational Health Pills */}
+          {health && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${getHealthBadge(
+                  health.components.postgresql.status
+                )}`}
+              >
+                <Database className="w-3.5 h-3.5" />
+                DB: {health.components.postgresql.status}
+                {health.components.postgresql.latency_ms != null &&
+                  ` (${health.components.postgresql.latency_ms}ms)`}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${getHealthBadge(
+                  health.components.redis.status
+                )}`}
+              >
+                <Server className="w-3.5 h-3.5" />
+                Redis:{' '}
+                {health.components.redis.status === 'disabled_lightweight'
+                  ? 'Lightweight'
+                  : health.components.redis.status}
+                {health.components.redis.latency_ms != null &&
+                  ` (${health.components.redis.latency_ms}ms)`}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${getHealthBadge(
+                  health.components.opensanctions.status
+                )}`}
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                OpenSanctions:{' '}
+                {health.components.opensanctions.status === 'disabled_lightweight'
+                  ? `Local (${health.components.opensanctions.local_records_loaded ?? 0})`
+                  : health.components.opensanctions.status}
+                {health.components.opensanctions.latency_ms != null &&
+                  ` (${health.components.opensanctions.latency_ms}ms)`}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Compliance Drift Breakdown Bar */}
+        {overview && (
+          <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+            <span className="font-semibold text-slate-700 uppercase tracking-wide text-[11px]">
+              Open Compliance Drift:
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <CalendarClock className="w-3.5 h-3.5 text-red-500" />
+              Overdue Inspections:{' '}
+              <strong className="text-slate-900">
+                {overview.compliance_drift_summary.overdue_inspections}
+              </strong>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <FileWarning className="w-3.5 h-3.5 text-amber-500" />
+              Outdated Policy / Training:{' '}
+              <strong className="text-slate-900">
+                {overview.compliance_drift_summary.outdated_policy_or_training}
+              </strong>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <TrendingUp className="w-3.5 h-3.5 text-orange-600" />
+              Risk Score Escalations:{' '}
+              <strong className="text-slate-900">
+                {overview.compliance_drift_summary.risk_escalations}
+              </strong>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {runFeedback && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-lg text-sm flex items-center gap-2">
+          <CheckCircle className="w-4 h-4 flex-shrink-0 text-emerald-600" />
+          <span>{runFeedback}</span>
+        </div>
+      )}
+
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-lg mb-4">
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
           {error}
         </div>
       )}
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Total Alerts</p>
-              <p className="text-2xl font-bold">{summary.total}</p>
+              <p className="text-xs font-medium text-slate-500 uppercase">Total Alerts</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1">{summary.total}</p>
             </div>
-            <AlertTriangle className="w-8 h-8 text-gray-400" />
+            <AlertTriangle className="w-7 h-7 text-slate-400" />
           </div>
         </div>
-        
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
+
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">New</p>
-              <p className="text-2xl font-bold text-red-600">{summary.new}</p>
+              <p className="text-xs font-medium text-slate-500 uppercase">Sanctions / PEP</p>
+              <p className="text-2xl font-bold text-blue-600 mt-1">{summary.sanctions}</p>
             </div>
-            <div className="w-8 h-8 bg-red-100 rounded-full flex items-center justify-center">
-              <span className="text-red-600 font-bold">{summary.new}</span>
-            </div>
+            <ShieldAlert className="w-7 h-7 text-blue-500" />
           </div>
         </div>
-        
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
+
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Critical</p>
-              <p className="text-2xl font-bold text-red-600">{summary.critical}</p>
+              <p className="text-xs font-medium text-slate-500 uppercase">Compliance Drift</p>
+              <p className="text-2xl font-bold text-indigo-600 mt-1">{summary.complianceDrift}</p>
             </div>
-            <AlertTriangle className="w-8 h-8 text-red-500" />
+            <FileWarning className="w-7 h-7 text-indigo-500" />
           </div>
         </div>
-        
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
+
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">High Priority</p>
-              <p className="text-2xl font-bold text-orange-600">{summary.high}</p>
+              <p className="text-xs font-medium text-slate-500 uppercase">Critical</p>
+              <p className="text-2xl font-bold text-red-600 mt-1">{summary.critical}</p>
             </div>
-            <AlertTriangle className="w-8 h-8 text-orange-500" />
+            <AlertTriangle className="w-7 h-7 text-red-500" />
           </div>
         </div>
-        
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
+
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Pending Review</p>
-              <p className="text-2xl font-bold text-yellow-600">{summary.pending}</p>
+              <p className="text-xs font-medium text-slate-500 uppercase">Open / Pending</p>
+              <p className="text-2xl font-bold text-amber-600 mt-1">{summary.pending}</p>
             </div>
-            <Clock className="w-8 h-8 text-yellow-500" />
+            <Clock className="w-7 h-7 text-amber-500" />
           </div>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="bg-white border border-gray-200 rounded-lg p-4 mb-6">
+      {/* Category Quick-Switch Tabs + Filters */}
+      <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
+          {[
+            { id: '', label: 'All Alerts' },
+            { id: 'sanctions', label: 'Sanctions & PEP Hits' },
+            { id: 'compliance_drift', label: 'Compliance Drift (ACAPS)' },
+          ].map((cat) => (
+            <button
+              key={cat.id || 'all'}
+              onClick={() => setFilters((prev) => ({ ...prev, category: cat.id }))}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                filters.category === cat.id
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Search</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Search</label>
             <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-3 text-gray-400" />
+              <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
               <input
                 type="text"
                 value={filters.search}
                 onChange={(e) => setFilters({ ...filters, search: e.target.value })}
-                className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg"
-                placeholder="Search alerts..."
+                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
+                placeholder="Search title, entity, drift..."
               />
             </div>
           </div>
-          
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Status</label>
             <select
               value={filters.status}
               onChange={(e) => setFilters({ ...filters, status: e.target.value })}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2"
+              className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2"
             >
               <option value="">All Statuses</option>
               <option value="new">New</option>
@@ -349,13 +674,13 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
               <option value="escalated">Escalated</option>
             </select>
           </div>
-          
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Severity</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Severity</label>
             <select
               value={filters.severity}
               onChange={(e) => setFilters({ ...filters, severity: e.target.value })}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2"
+              className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2"
             >
               <option value="">All Severities</option>
               <option value="critical">Critical</option>
@@ -364,11 +689,11 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
               <option value="low">Low</option>
             </select>
           </div>
-          
+
           <div className="flex items-end">
             <button
-              onClick={() => setFilters({ status: '', severity: '', search: '' })}
-              className="w-full bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600"
+              onClick={() => setFilters({ status: '', severity: '', category: '', search: '' })}
+              className="w-full bg-slate-100 text-slate-700 px-4 py-2 rounded-lg hover:bg-slate-200 text-sm font-medium"
             >
               Clear Filters
             </button>
@@ -376,63 +701,105 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
         </div>
       </div>
 
-      {/* Alerts List */}
+      {/* Alerts List + Detail Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="space-y-4">
-          {alerts.map((alert) => (
-            <div
-              key={alert.id}
-              className={`bg-white border rounded-lg p-4 cursor-pointer transition-all ${
-                selectedAlert?.id === alert.id 
-                  ? 'border-blue-500 shadow-lg' 
-                  : 'border-gray-200 hover:border-gray-300 hover:shadow-md'
-              }`}
-              onClick={() => setSelectedAlert(alert)}
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  {getSeverityIcon(alert.severity)}
-                  <span className={`px-2 py-1 text-xs rounded-full ${getSeverityColor(alert.severity)}`}>
-                    {alert.severity.toUpperCase()}
-                  </span>
-                  <span className={`px-2 py-1 text-xs rounded-full ${getStatusColor(alert.status)}`}>
-                    {alert.status.replace('_', ' ').toUpperCase()}
+        <div className="space-y-3">
+          {alerts.map((alert) => {
+            const compliance = isComplianceAlert(alert);
+            return (
+              <div
+                key={alert.id}
+                className={`bg-white border rounded-lg p-4 cursor-pointer transition-all ${
+                  selectedAlert?.id === alert.id
+                    ? 'border-sky-500 ring-1 ring-sky-200 shadow-md'
+                    : 'border-slate-200 hover:border-slate-300 hover:shadow-sm'
+                }`}
+                onClick={() => setSelectedAlert(alert)}
+              >
+                <div className="flex items-start justify-between mb-2 gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {getSeverityIcon(alert.severity)}
+                    <span
+                      className={`px-2 py-0.5 text-[11px] font-semibold rounded-full border ${getSeverityColor(
+                        alert.severity
+                      )}`}
+                    >
+                      {alert.severity.toUpperCase()}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 text-[11px] font-medium rounded-full ${getStatusColor(
+                        alert.status
+                      )}`}
+                    >
+                      {alert.status.replace('_', ' ').toUpperCase()}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 text-[11px] font-medium rounded-full ${
+                        compliance
+                          ? 'bg-indigo-100 text-indigo-800'
+                          : 'bg-sky-100 text-sky-800'
+                      }`}
+                    >
+                      {compliance ? 'COMPLIANCE DRIFT' : 'SANCTIONS / PEP'}
+                    </span>
+                  </div>
+                  <span className="text-xs text-slate-500 whitespace-nowrap">
+                    {getTimeAgo(alert.triggered_at)}
                   </span>
                 </div>
-                <span className="text-xs text-gray-500">{getTimeAgo(alert.triggered_at)}</span>
-              </div>
-              
-              <h4 className="font-semibold mb-2">{alert.title}</h4>
-              
-              <div className="text-sm text-gray-600 space-y-1">
-                <div><strong>Match:</strong> {alert.matched_entity_name}</div>
-                <div><strong>Score:</strong> {alert.match_score.toFixed(1)}%</div>
-                {alert.data_source && (
-                  <div><strong>Source:</strong> {alert.data_source}</div>
+
+                <h4 className="font-semibold text-slate-900 mb-1.5">{alert.title}</h4>
+
+                <div className="text-xs text-slate-600 grid grid-cols-2 gap-1">
+                  <div>
+                    <strong>Entity:</strong> {alert.matched_entity_name}
+                  </div>
+                  <div>
+                    <strong>{compliance ? 'Risk / Severity Score:' : 'Match Score:'}</strong>{' '}
+                    {alert.previous_score != null ? (
+                      <span className="text-orange-600 font-semibold">
+                        {alert.previous_score.toFixed(1)} → {alert.match_score.toFixed(1)}
+                      </span>
+                    ) : (
+                      <span>{alert.match_score.toFixed(1)}%</span>
+                    )}
+                  </div>
+                  {alert.list_type && (
+                    <div className="col-span-2">
+                      <strong>Category:</strong> {alert.list_type}
+                    </div>
+                  )}
+                </div>
+
+                {alert.description && (
+                  <p className="text-xs text-slate-600 mt-2 line-clamp-2">{alert.description}</p>
                 )}
-                {alert.list_type && (
-                  <div><strong>List:</strong> {alert.list_type}</div>
-                )}
               </div>
-              
-              {alert.description && (
-                <p className="text-sm text-gray-600 mt-2 line-clamp-2">
-                  {alert.description}
-                </p>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Alert Detail Panel */}
-        <div className="bg-white border border-gray-200 rounded-lg p-6">
+        <div className="bg-white border border-slate-200 rounded-lg p-6 h-fit sticky top-4">
           {selectedAlert ? (
             <div>
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-semibold">Alert Details</h3>
-                <div className="flex gap-2">
-                  {getSeverityIcon(selectedAlert.severity)}
-                  <span className={`px-2 py-1 text-xs rounded-full ${getSeverityColor(selectedAlert.severity)}`}>
+                <h3 className="text-lg font-semibold text-slate-900">Alert Details</h3>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-2.5 py-0.5 text-xs font-medium rounded-full ${
+                      isComplianceAlert(selectedAlert)
+                        ? 'bg-indigo-100 text-indigo-800'
+                        : 'bg-sky-100 text-sky-800'
+                    }`}
+                  >
+                    {isComplianceAlert(selectedAlert) ? 'Compliance Drift' : 'Sanctions / PEP'}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 text-xs font-semibold rounded-full border ${getSeverityColor(
+                      selectedAlert.severity
+                    )}`}
+                  >
                     {selectedAlert.severity.toUpperCase()}
                   </span>
                 </div>
@@ -440,43 +807,57 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
 
               <div className="space-y-4">
                 <div>
-                  <h4 className="font-medium">{selectedAlert.title}</h4>
-                  <p className="text-sm text-gray-600">{selectedAlert.description}</p>
+                  <h4 className="font-medium text-slate-900">{selectedAlert.title}</h4>
+                  <p className="text-sm text-slate-600 mt-1">{selectedAlert.description}</p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                <div className="grid grid-cols-2 gap-3 text-sm bg-slate-50 p-3.5 rounded-lg border border-slate-100">
                   <div>
-                    <strong>Matched Entity:</strong>
-                    <div>{selectedAlert.matched_entity_name}</div>
-                  </div>
-                  <div>
-                    <strong>Match Score:</strong>
-                    <div className="font-medium text-orange-600">{selectedAlert.match_score.toFixed(1)}%</div>
-                  </div>
-                  <div>
-                    <strong>Data Source:</strong>
-                    <div>{selectedAlert.data_source || 'Unknown'}</div>
-                  </div>
-                  <div>
-                    <strong>List Type:</strong>
-                    <div>{selectedAlert.list_type || 'Unknown'}</div>
-                  </div>
-                  <div>
-                    <strong>Triggered:</strong>
-                    <div>{formatDate(selectedAlert.triggered_at)}</div>
-                  </div>
-                  <div>
-                    <strong>Status:</strong>
-                    <div className={`inline-block px-2 py-1 text-xs rounded-full ${getStatusColor(selectedAlert.status)}`}>
-                      {selectedAlert.status.replace('_', ' ').toUpperCase()}
+                    <div className="text-xs text-slate-500">Entity / Match</div>
+                    <div className="font-medium text-slate-900">
+                      {selectedAlert.matched_entity_name}
                     </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">
+                      {isComplianceAlert(selectedAlert) ? 'Score' : 'Match Score'}
+                    </div>
+                    <div className="font-semibold text-orange-600">
+                      {selectedAlert.previous_score != null
+                        ? `${selectedAlert.previous_score.toFixed(1)} → ${selectedAlert.match_score.toFixed(1)}`
+                        : `${selectedAlert.match_score.toFixed(1)}%`}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">Source</div>
+                    <div className="text-slate-800">{selectedAlert.data_source || 'Unknown'}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">Classification</div>
+                    <div className="text-slate-800">{selectedAlert.list_type || 'Unknown'}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">Triggered</div>
+                    <div className="text-slate-800">{formatDate(selectedAlert.triggered_at)}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">Status</div>
+                    <span
+                      className={`inline-block mt-0.5 px-2 py-0.5 text-xs font-medium rounded-full ${getStatusColor(
+                        selectedAlert.status
+                      )}`}
+                    >
+                      {selectedAlert.status.replace('_', ' ').toUpperCase()}
+                    </span>
                   </div>
                 </div>
 
                 {selectedAlert.risk_assessment && (
                   <div>
-                    <strong>Risk Assessment:</strong>
-                    <div className="mt-1 p-3 bg-gray-50 rounded text-sm whitespace-pre-line">
+                    <strong className="text-xs uppercase text-slate-500 tracking-wide">
+                      Risk Assessment &amp; Actions
+                    </strong>
+                    <div className="mt-1.5 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 whitespace-pre-line">
                       {selectedAlert.risk_assessment}
                     </div>
                   </div>
@@ -484,16 +865,22 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
 
                 {(selectedAlert.review_notes || selectedAlert.action_taken) && (
                   <div>
-                    <strong>Review History:</strong>
-                    <div className="mt-1 p-3 bg-blue-50 rounded text-sm">
+                    <strong className="text-xs uppercase text-slate-500 tracking-wide">
+                      Review History
+                    </strong>
+                    <div className="mt-1.5 p-3 bg-sky-50 border border-sky-100 rounded-lg text-xs text-slate-800 space-y-1">
                       {selectedAlert.review_notes && (
-                        <div><strong>Notes:</strong> {selectedAlert.review_notes}</div>
+                        <div>
+                          <strong>Notes:</strong> {selectedAlert.review_notes}
+                        </div>
                       )}
                       {selectedAlert.action_taken && (
-                        <div><strong>Action Taken:</strong> {selectedAlert.action_taken}</div>
+                        <div>
+                          <strong>Action Taken:</strong> {selectedAlert.action_taken}
+                        </div>
                       )}
                       {selectedAlert.reviewed_at && (
-                        <div className="text-xs text-gray-500 mt-1">
+                        <div className="text-slate-500 pt-1">
                           Reviewed: {formatDate(selectedAlert.reviewed_at)}
                         </div>
                       )}
@@ -502,17 +889,23 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
                 )}
 
                 {/* Review Form */}
-                {['new', 'reviewed'].includes(selectedAlert.status) && (
-                  <div className="border-t pt-4">
-                    <h4 className="font-medium mb-3">Review Alert</h4>
-                    
+                {['new', 'reviewed', 'escalated'].includes(selectedAlert.status) && (
+                  <div className="border-t border-slate-200 pt-4">
+                    <h4 className="font-medium text-sm text-slate-900 mb-3">Review &amp; Disposition</h4>
                     <div className="space-y-3">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          New Status
+                        </label>
                         <select
                           value={reviewForm.status}
-                          onChange={(e) => setReviewForm({ ...reviewForm, status: e.target.value as Alert['status'] })}
-                          className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                          onChange={(e) =>
+                            setReviewForm({
+                              ...reviewForm,
+                              status: e.target.value as Alert['status'],
+                            })
+                          }
+                          className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2"
                         >
                           <option value="">Select status...</option>
                           <option value="reviewed">Reviewed</option>
@@ -521,33 +914,41 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
                           <option value="escalated">Escalated</option>
                         </select>
                       </div>
-                      
+
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Review Notes</label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Review Notes
+                        </label>
                         <textarea
                           value={reviewForm.review_notes}
-                          onChange={(e) => setReviewForm({ ...reviewForm, review_notes: e.target.value })}
-                          className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                          onChange={(e) =>
+                            setReviewForm({ ...reviewForm, review_notes: e.target.value })
+                          }
+                          className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2"
                           rows={3}
-                          placeholder="Add your review notes..."
+                          placeholder="Add compliance review notes..."
                         />
                       </div>
-                      
+
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Action Taken</label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Action Taken
+                        </label>
                         <input
                           type="text"
                           value={reviewForm.action_taken}
-                          onChange={(e) => setReviewForm({ ...reviewForm, action_taken: e.target.value })}
-                          className="w-full border border-gray-300 rounded-lg px-3 py-2"
-                          placeholder="Describe the action taken..."
+                          onChange={(e) =>
+                            setReviewForm({ ...reviewForm, action_taken: e.target.value })
+                          }
+                          className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2"
+                          placeholder="e.g., Inspection scheduled, EDD requested..."
                         />
                       </div>
-                      
+
                       <button
                         onClick={handleReviewAlert}
                         disabled={!reviewForm.status}
-                        className="w-full bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 disabled:opacity-50"
+                        className="w-full bg-sky-600 text-white px-4 py-2 rounded-lg hover:bg-sky-700 disabled:opacity-50 text-sm font-medium"
                       >
                         Update Alert
                       </button>
@@ -558,25 +959,25 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
             </div>
           ) : (
             <div className="text-center py-12">
-              <Eye className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-              <h3 className="text-lg font-medium text-gray-600 mb-2">Select an Alert</h3>
-              <p className="text-gray-500">Click on an alert to view its details and take action.</p>
+              <Eye className="w-14 h-14 mx-auto text-slate-300 mb-3" />
+              <h3 className="text-base font-medium text-slate-700 mb-1">Select an Alert</h3>
+              <p className="text-sm text-slate-500">
+                Click any sanctions or compliance-drift alert to inspect details and log review
+                actions.
+              </p>
             </div>
           )}
         </div>
       </div>
 
       {alerts.length === 0 && !loading && (
-        <div className="text-center py-12">
-          <div className="text-gray-400 mb-4">
-            <CheckCircle className="w-16 h-16 mx-auto" />
-          </div>
-          <h3 className="text-lg font-medium text-gray-600 mb-2">No Alerts Found</h3>
-          <p className="text-gray-500">
-            {Object.values(filters).some(f => f) 
-              ? 'No alerts match your current filters.' 
-              : 'No alerts have been generated yet.'
-            }
+        <div className="text-center py-12 bg-white border border-slate-200 rounded-lg">
+          <CheckCircle className="w-12 h-12 mx-auto text-emerald-400 mb-3" />
+          <h3 className="text-base font-medium text-slate-700 mb-1">No Alerts Found</h3>
+          <p className="text-sm text-slate-500 mb-4">
+            {Object.values(filters).some((f) => f)
+              ? 'No alerts match your current filters.'
+              : 'Click "Run Screening Now" to evaluate active watchlists and supervised entities.'}
           </p>
         </div>
       )}

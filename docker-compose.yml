@@ -128,6 +128,56 @@ services:
       - sanctionsguard-network
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
+  # Celery Worker for Continuous Screening & Compliance Monitoring
+  celery-worker:
+    build: ./backend
+    container_name: sanctionsguard-celery-worker
+    environment:
+      - DATABASE_URL=postgresql://sanctionsguard:${POSTGRES_PASSWORD:-secure_password_123}@postgres:5432/sanctionsguard
+      - REDIS_URL=redis://redis:6379
+      - OPENSANCTIONS_BASE_URL=http://opensanctions-api:8000
+      - OPENSANCTIONS_EXTERNAL_URL=http://localhost:9000
+      - NVIDIA_API_KEY=${NVIDIA_API_KEY:-}
+      - NVIDIA_MODEL=${NVIDIA_MODEL:-nvidia/nemotron-3.5-super-vl-120b-a12b}
+      - NVIDIA_BASE_URL=${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      - NVIDIA_TIMEOUT=${NVIDIA_TIMEOUT:-60}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      opensanctions-api:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - ./custom-datasets:/app/custom-datasets
+    networks:
+      - sanctionsguard-network
+    command: celery -A app.services.celery_app:celery_app worker --loglevel=info --concurrency=2
+    restart: unless-stopped
+
+  # Celery Beat Scheduler for Periodic Screening Tasks
+  celery-beat:
+    build: ./backend
+    container_name: sanctionsguard-celery-beat
+    environment:
+      - DATABASE_URL=postgresql://sanctionsguard:${POSTGRES_PASSWORD:-secure_password_123}@postgres:5432/sanctionsguard
+      - REDIS_URL=redis://redis:6379
+      - OPENSANCTIONS_BASE_URL=http://opensanctions-api:8000
+      - OPENSANCTIONS_EXTERNAL_URL=http://localhost:9000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - ./custom-datasets:/app/custom-datasets
+    networks:
+      - sanctionsguard-network
+    command: celery -A app.services.celery_app:celery_app beat --loglevel=info
+    restart: unless-stopped
+
   # Our Frontend Application
   frontend:
     build: ./frontend

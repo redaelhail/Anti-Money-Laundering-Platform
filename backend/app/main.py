@@ -39,8 +39,15 @@ async def lifespan(app: FastAPI):
                 db.close()
         except Exception as init_err:
             logger.warning("Auto DB init skipped or failed", error=str(init_err))
-    yield
-    logger.info("Shutting down Atlas Sonar API")
+
+    # Start lightweight in-process monitoring scheduler when LIGHTWEIGHT_MODE=True
+    from app.services.monitoring_scheduler import monitoring_scheduler
+    monitoring_scheduler.start()
+    try:
+        yield
+    finally:
+        monitoring_scheduler.stop()
+        logger.info("Shutting down Atlas Sonar API")
 
 app = FastAPI(
     title="Atlas Sonar API",

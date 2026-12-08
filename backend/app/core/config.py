@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     
     # OpenSanctions Configuration
     LIGHTWEIGHT_MODE: bool = False  # True = in-memory public JSONL search (no Elasticsearch/Yente, fits 512MB free tier)
+    ENABLE_LIGHTWEIGHT_SCHEDULER: bool = True  # Run in-process APScheduler job when LIGHTWEIGHT_MODE=True
+    MONITORING_INTERVAL_MINUTES: int = 30      # Interval for lightweight in-process screening job
     AUTO_INIT_DB: bool = True       # Auto-create tables & seed default admin on fresh Postgres (Neon/Supabase)
     DEFAULT_ADMIN_EMAIL: str = "admin@sanctionsguard.com"
     DEFAULT_ADMIN_PASSWORD: str = "admin123"

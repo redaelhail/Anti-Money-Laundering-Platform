@@ -30,12 +30,12 @@ def run_continuous_screening(self):
         asyncio.set_event_loop(loop)
         
         try:
-            results = loop.run_until_complete(screening_service.process_all_watchlists())
+            results = loop.run_until_complete(screening_service.run_full_monitoring_cycle(force=False))
             logger.info(f"Continuous screening completed: {results}")
             
             # Send notifications for new alerts if any were generated
-            if results["alerts_generated"] > 0:
-                loop.run_until_complete(send_alert_notifications.apply_async())
+            if results.get("alerts_generated", 0) > 0:
+                send_alert_notifications.apply_async()
             
             return results
             
@@ -61,8 +61,8 @@ def process_single_watchlist(self, watchlist_id: int):
             logger.info(f"Watchlist {watchlist_id} processed: {results}")
             
             # Send notifications if alerts were generated
-            if results["alerts_generated"] > 0:
-                loop.run_until_complete(send_watchlist_alert_notifications.apply_async(args=[watchlist_id]))
+            if results.get("alerts_generated", 0) > 0:
+                send_watchlist_alert_notifications.apply_async(args=[watchlist_id])
             
             return results
             

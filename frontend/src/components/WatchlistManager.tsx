@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Eye, Settings, Trash2, Play, Pause, Bell, AlertTriangle, CheckCircle, Clock, Users } from 'lucide-react';
+import { Plus, Eye, Settings, Trash2, Play, Pause, Bell, AlertTriangle, CheckCircle, Clock, Users, Activity, RefreshCw } from 'lucide-react';
 
 interface Watchlist {
   id: number;
@@ -28,6 +28,9 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [overview, setOverview] = useState<any>(null);
+  const [runningNow, setRunningNow] = useState(false);
+  const [runMessage, setRunMessage] = useState<string | null>(null);
   const [newWatchlist, setNewWatchlist] = useState({
     name: '',
     description: '',
@@ -39,7 +42,49 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
 
   useEffect(() => {
     fetchWatchlists();
+    fetchOverview();
   }, []);
+
+  const fetchOverview = async () => {
+    try {
+      const token = localStorage.getItem('access_token');
+      const res = await fetch('/api/v1/monitoring/overview', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setOverview(await res.json());
+      }
+    } catch (err) {
+      console.error('Error fetching monitoring overview:', err);
+    }
+  };
+
+  const handleRunScreeningNow = async () => {
+    setRunningNow(true);
+    setRunMessage(null);
+    setError('');
+    try {
+      const token = localStorage.getItem('access_token');
+      const res = await fetch('/api/v1/monitoring/run-now', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ include_compliance_drift: true, force: true })
+      });
+      if (!res.ok) throw new Error('Failed to run continuous screening');
+      const data = await res.json();
+      setRunMessage(
+        `Screening run finished: ${data.watchlists_processed} watchlist(s), ${data.entities_checked} monitored & ${data.compliance_entities_evaluated} supervised entities checked (${data.alerts_generated} new alert(s)).`
+      );
+      await Promise.all([fetchWatchlists(), fetchOverview()]);
+    } catch (err: any) {
+      setError(err.message || 'Failed to run screening');
+    } finally {
+      setRunningNow(false);
+    }
+  };
 
   const fetchWatchlists = async () => {
     try {
@@ -186,19 +231,57 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
 
   return (
     <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 mb-6">
         <div>
-          <h2 className="text-2xl font-bold">Continuous Screening</h2>
-          <p className="text-gray-600">Monitor entities for sanctions and PEP updates</p>
+          <h2 className="text-2xl font-bold text-slate-900">Continuous Screening</h2>
+          <p className="text-slate-600 text-sm">Monitor entities for sanctions, PEP updates, and ACAPS compliance drift</p>
         </div>
-        <button
-          onClick={() => setShowCreateForm(true)}
-          className="bg-blue-500 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-blue-600"
-        >
-          <Plus className="w-4 h-4" />
-          New Watchlist
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={handleRunScreeningNow}
+            disabled={runningNow}
+            className="bg-sky-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-sky-700 disabled:opacity-60 text-sm font-medium"
+          >
+            {runningNow ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+            {runningNow ? 'Running...' : 'Run Screening Now'}
+          </button>
+          <button
+            onClick={() => setShowCreateForm(true)}
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-blue-700 text-sm font-medium"
+          >
+            <Plus className="w-4 h-4" />
+            New Watchlist
+          </button>
+        </div>
       </div>
+
+      {overview && (
+        <div className="bg-white border border-slate-200 rounded-lg p-4 mb-6 flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div className="flex items-center gap-2.5">
+            <Activity className="w-4 h-4 text-sky-600" />
+            <span className="font-semibold text-slate-800">Scheduler:</span>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium uppercase">
+              {(overview.scheduler?.status || 'idle').replace(/_/g, ' ')}
+            </span>
+            <span className="text-slate-500">
+              ({overview.scheduler?.mode || 'standard'})
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-4 text-slate-600">
+            <span>Open Alerts: <strong className="text-slate-900">{overview.open_alerts_total}</strong></span>
+            <span>Sanctions: <strong className="text-blue-700">{overview.open_alerts_by_category?.sanctions ?? 0}</strong></span>
+            <span>Compliance Drift: <strong className="text-indigo-700">{overview.open_alerts_by_category?.compliance_drift ?? 0}</strong></span>
+            <span>Last Run: <strong className="text-slate-900">{formatLastChecked(overview.last_run_at)}</strong></span>
+          </div>
+        </div>
+      )}
+
+      {runMessage && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-lg mb-4 text-sm flex items-center gap-2">
+          <CheckCircle className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+          <span>{runMessage}</span>
+        </div>
+      )}
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-lg mb-4">

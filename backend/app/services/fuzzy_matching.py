@@ -114,15 +114,20 @@ class FuzzyMatchingService:
         if not s1 or not s2:
             return 0.0
         
+        a1 = re.sub(r'[^a-zA-Z]', '', s1)
+        a2 = re.sub(r'[^a-zA-Z]', '', s2)
+        if not a1 or not a2:
+            return 0.0
+
         try:
             # Soundex comparison - handle empty results
-            soundex1 = soundex(s1) or ""
-            soundex2 = soundex(s2) or ""
+            soundex1 = soundex(a1) or ""
+            soundex2 = soundex(a2) or ""
             soundex_match = soundex1 and soundex2 and soundex1 == soundex2
             
             # Metaphone comparison - handle empty results
-            metaphone1 = metaphone(s1) or ""
-            metaphone2 = metaphone(s2) or ""
+            metaphone1 = metaphone(a1) or ""
+            metaphone2 = metaphone(a2) or ""
             metaphone_match = metaphone1 and metaphone2 and metaphone1 == metaphone2
             
             # Combined score
@@ -133,7 +138,7 @@ class FuzzyMatchingService:
             else:
                 return 0.0
         except Exception as e:
-            logger.error(f"Error in phonetic matching: {str(e)}")
+            logger.debug(f"Error in phonetic matching: {str(e)}")
             return 0.0
     
     def calculate_fuzzy_score(self, s1: str, s2: str) -> Dict[str, float]:
