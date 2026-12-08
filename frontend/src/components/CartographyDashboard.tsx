@@ -670,8 +670,33 @@ const CartographyDashboard: React.FC = () => {
         fetch(`/api/v1/cartography/network?${netParams}`, { headers }),
       ]);
 
-      if (!riskRes.ok || !geoRes.ok || !netRes.ok) {
-        throw new Error('Failed to load cartography analytics');
+      const responses = [
+        { name: 'risk-matrix', res: riskRes },
+        { name: 'geographic', res: geoRes },
+        { name: 'network', res: netRes },
+      ];
+
+      if (responses.some((item) => item.res.status === 401 || item.res.status === 403)) {
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('user');
+        sessionStorage.setItem(
+          'session_expired_notice',
+          'Your session has expired. Please sign in again.'
+        );
+        window.location.reload();
+        return;
+      }
+
+      const failed = responses.find((item) => !item.res.ok);
+      if (failed) {
+        const errBody = await failed.res.json().catch(() => ({}));
+        const detail =
+          typeof errBody?.detail === 'string' ? errBody.detail : '';
+        throw new Error(
+          detail
+            ? `Failed to load cartography/${failed.name} (${failed.res.status}: ${detail})`
+            : `Failed to load cartography/${failed.name} (HTTP ${failed.res.status})`
+        );
       }
 
       const [rJson, gJson, nJson] = await Promise.all([

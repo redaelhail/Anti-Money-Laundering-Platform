@@ -16,7 +16,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
+import logging
 
 from app.core.auth import get_current_user
 from app.database import get_db
@@ -35,6 +36,7 @@ from app.models.alert import AlertStatus
 from app.services.continuous_screening_service import COMPLIANCE_DATA_SOURCE
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 OPEN_ALERT_STATUSES = {AlertStatus.NEW, AlertStatus.REVIEWED, AlertStatus.ESCALATED}
 
@@ -243,9 +245,9 @@ def _query_filtered_entities(
     compliance_rating: Optional[str] = None,
 ) -> List[SupervisedEntity]:
     query = db.query(SupervisedEntity).options(
-        joinedload(SupervisedEntity.risk_scores),
-        joinedload(SupervisedEntity.directors),
-        joinedload(SupervisedEntity.lbc_contacts),
+        selectinload(SupervisedEntity.risk_scores),
+        selectinload(SupervisedEntity.directors),
+        selectinload(SupervisedEntity.lbc_contacts),
     )
 
     entities = query.all()
@@ -287,12 +289,17 @@ def _map_open_alerts_to_supervised_entities(
     - normalized name or registration_number match (entity or its directors)
     Returns (entity_id -> [Alert], all_open_alerts).
     """
-    open_alerts = (
-        db.query(Alert)
-        .options(joinedload(Alert.monitored_entity))
-        .filter(Alert.status.in_(list(OPEN_ALERT_STATUSES)))
-        .all()
-    )
+    try:
+        open_alerts = (
+            db.query(Alert)
+            .options(joinedload(Alert.monitored_entity))
+            .filter(Alert.status.in_(list(OPEN_ALERT_STATUSES)))
+            .all()
+        )
+    except Exception as exc:
+        logger.warning("Could not query open alerts for cartography overlay: %s", exc)
+        db.rollback()
+        open_alerts = []
 
     name_to_entity_ids: Dict[str, Set[int]] = defaultdict(set)
     reg_to_entity_id: Dict[str, int] = {}
@@ -369,7 +376,7 @@ def get_risk_matrix(
     """
     all_entities = (
         db.query(SupervisedEntity)
-        .options(joinedload(SupervisedEntity.risk_scores))
+        .options(selectinload(SupervisedEntity.risk_scores))
         .all()
     )
 
@@ -746,7 +753,12 @@ def get_geographic_cartography(
                 country_stats[key]["alerts_count"] += 1
             country_stats[key]["total_hits"] += 1
 
-    monitored_rows = db.query(MonitoredEntity).all()
+    try:
+        monitored_rows = db.query(MonitoredEntity).all()
+    except Exception as exc:
+        logger.warning("Could not query monitored entities for geographic exposure: %s", exc)
+        db.rollback()
+        monitored_rows = []
     for me in monitored_rows:
         if me.nationality:
             _bump_country(me.nationality, "monitored")
@@ -827,9 +839,9 @@ def get_entity_network(
     all_entities = (
         db.query(SupervisedEntity)
         .options(
-            joinedload(SupervisedEntity.risk_scores),
-            joinedload(SupervisedEntity.directors),
-            joinedload(SupervisedEntity.lbc_contacts),
+            selectinload(SupervisedEntity.risk_scores),
+            selectinload(SupervisedEntity.directors),
+            selectinload(SupervisedEntity.lbc_contacts),
         )
         .all()
     )

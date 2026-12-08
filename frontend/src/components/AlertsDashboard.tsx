@@ -148,7 +148,25 @@ const AlertsDashboard: React.FC<AlertsDashboardProps> = ({ watchlistId }) => {
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      if (!response.ok) throw new Error('Failed to fetch alerts');
+      if (response.status === 401 || response.status === 403) {
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('user');
+        sessionStorage.setItem(
+          'session_expired_notice',
+          'Your session has expired. Please sign in again.'
+        );
+        window.location.reload();
+        return;
+      }
+
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(
+          errBody?.detail
+            ? `Failed to load alerts (${response.status}: ${errBody.detail})`
+            : `Failed to load alerts (HTTP ${response.status})`
+        );
+      }
 
       const data: Alert[] = await response.json();
 

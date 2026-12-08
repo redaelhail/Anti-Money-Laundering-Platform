@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from datetime import datetime
+import logging
 
 from app.database import get_db
 from app.core.auth import get_current_user
@@ -18,6 +19,7 @@ from app.services.continuous_screening_service import (
 from app.services.monitoring_scheduler import monitoring_scheduler
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 OPEN_ALERT_STATUSES = [AlertStatus.NEW, AlertStatus.REVIEWED, AlertStatus.ESCALATED]
 
@@ -349,19 +351,29 @@ def create_watchlist(
     current_user: User = Depends(get_current_user),
 ):
     """Create a new watchlist for continuous monitoring."""
-    db_watchlist = Watchlist(
-        **watchlist.dict(),
-        user_id=current_user.id,
-        next_check=datetime.utcnow(),
-    )
-    db.add(db_watchlist)
-    db.commit()
-    db.refresh(db_watchlist)
+    try:
+        db_watchlist = Watchlist(
+            **watchlist.dict(),
+            user_id=current_user.id,
+            next_check=datetime.utcnow(),
+        )
+        db.add(db_watchlist)
+        db.commit()
+        db.refresh(db_watchlist)
 
-    db_watchlist.monitored_entities_count = 0
-    db_watchlist.active_alerts_count = 0
+        db_watchlist.monitored_entities_count = 0
+        db_watchlist.active_alerts_count = 0
 
-    return db_watchlist
+        return db_watchlist
+    except HTTPException:
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.error("Failed to create watchlist: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to create watchlist: {type(exc).__name__}: {str(exc)}",
+        )
 
 
 @router.get("/watchlists", response_model=List[WatchlistResponse])

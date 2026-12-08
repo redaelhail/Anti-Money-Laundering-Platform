@@ -59,6 +59,23 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
     }
   };
 
+  const handleAuthOrError = async (response: Response, fallbackMsg: string): Promise<never> => {
+    if (response.status === 401 || response.status === 403) {
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('user');
+      sessionStorage.setItem('session_expired_notice', 'Your session has expired. Please sign in again.');
+      window.location.reload();
+      throw new Error('Session expired. Redirecting to login...');
+    }
+    const errBody = await response.json().catch(() => ({}));
+    const detail = typeof errBody?.detail === 'string'
+      ? errBody.detail
+      : errBody?.detail
+        ? JSON.stringify(errBody.detail)
+        : '';
+    throw new Error(detail ? `${fallbackMsg} (${response.status}: ${detail})` : `${fallbackMsg} (HTTP ${response.status})`);
+  };
+
   const handleRunScreeningNow = async () => {
     setRunningNow(true);
     setRunMessage(null);
@@ -73,7 +90,7 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
         },
         body: JSON.stringify({ include_compliance_drift: true, force: true })
       });
-      if (!res.ok) throw new Error('Failed to run continuous screening');
+      if (!res.ok) await handleAuthOrError(res, 'Failed to run continuous screening');
       const data = await res.json();
       setRunMessage(
         `Screening run finished: ${data.watchlists_processed} watchlist(s), ${data.entities_checked} monitored & ${data.compliance_entities_evaluated} supervised entities checked (${data.alerts_generated} new alert(s)).`
@@ -93,12 +110,12 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
         headers: { 'Authorization': `Bearer ${token}` }
       });
 
-      if (!response.ok) throw new Error('Failed to fetch watchlists');
+      if (!response.ok) await handleAuthOrError(response, 'Failed to load watchlists');
 
       const data = await response.json();
       setWatchlists(data);
-    } catch (err) {
-      setError('Failed to load watchlists');
+    } catch (err: any) {
+      setError(err.message || 'Failed to load watchlists');
       console.error('Error fetching watchlists:', err);
     } finally {
       setLoading(false);
@@ -106,18 +123,24 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
   };
 
   const createWatchlist = async () => {
+    setError('');
     try {
       const token = localStorage.getItem('access_token');
+      const payload = {
+        ...newWatchlist,
+        check_frequency_hours: Number.isFinite(newWatchlist.check_frequency_hours) ? newWatchlist.check_frequency_hours : 24,
+        alert_threshold: Number.isFinite(newWatchlist.alert_threshold) ? newWatchlist.alert_threshold : 70,
+      };
       const response = await fetch('/api/v1/monitoring/watchlists', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(newWatchlist)
+        body: JSON.stringify(payload)
       });
 
-      if (!response.ok) throw new Error('Failed to create watchlist');
+      if (!response.ok) await handleAuthOrError(response, 'Failed to create watchlist');
 
       const createdWatchlist = await response.json();
       setWatchlists([...watchlists, createdWatchlist]);
@@ -130,8 +153,9 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
         email_notifications: true,
         alert_threshold: 70
       });
-    } catch (err) {
-      setError('Failed to create watchlist');
+      fetchOverview();
+    } catch (err: any) {
+      setError(err.message || 'Failed to create watchlist');
       console.error('Error creating watchlist:', err);
     }
   };
@@ -324,7 +348,7 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
               <input
                 type="number"
                 value={newWatchlist.check_frequency_hours}
-                onChange={(e) => setNewWatchlist({ ...newWatchlist, check_frequency_hours: parseInt(e.target.value) })}
+                onChange={(e) => setNewWatchlist({ ...newWatchlist, check_frequency_hours: parseInt(e.target.value, 10) || 24 })}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2"
                 min="1"
                 max="168"
@@ -336,7 +360,7 @@ const WatchlistManager: React.FC<WatchlistManagerProps> = ({ onSelectWatchlist, 
               <input
                 type="number"
                 value={newWatchlist.alert_threshold}
-                onChange={(e) => setNewWatchlist({ ...newWatchlist, alert_threshold: parseInt(e.target.value) })}
+                onChange={(e) => setNewWatchlist({ ...newWatchlist, alert_threshold: parseInt(e.target.value, 10) || 70 })}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2"
                 min="0"
                 max="100"

@@ -16,7 +16,14 @@ import CartographyDashboard from './components/CartographyDashboard';
 const LoginForm = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    const expired = sessionStorage.getItem('session_expired_notice');
+    if (expired) {
+      sessionStorage.removeItem('session_expired_notice');
+      return expired;
+    }
+    return '';
+  });
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -311,6 +318,27 @@ const MainApp = () => {
     refinements: true,
     quality: false
   });
+
+  // Validate stored JWT on mount so stale tokens after server restarts redirect cleanly to Login
+  useEffect(() => {
+    const token = localStorage.getItem('access_token');
+    if (!token) return;
+    fetch('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => {
+        if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem('access_token');
+          localStorage.removeItem('user');
+          sessionStorage.setItem(
+            'session_expired_notice',
+            'Your session has expired. Please sign in again.'
+          );
+          window.location.reload();
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Load search history when history tab is opened
   useEffect(() => {
